@@ -4,6 +4,49 @@ Dokumen ini mencatat setiap perubahan, perbaikan bug, penyesuaian logika bisnis,
 
 ---
 
+### [2026-12-01] - Implementasi Backend REST API v1 Fase 1 (`/api/v1`) & Postman Collection Siap Uji
+- **Kategori**: Backend Mobile API (Flutter), Keamanan Sanctum/RBAC & Pengujian Postman
+- **Perubahan yang Dilakukan**:
+  1. **Pondasi API & Keamanan (`MOB-01`)**:
+     - Membuat `app/Traits/ApiResponse.php` untuk menyeragamkan respons JSON (`success`, `message`, `data`, `meta`, `errors`, `error_code`).
+     - Menambahkan trait `Laravel\Sanctum\HasApiTokens` ke `app/Models/User.php`.
+     - Merefaktor `app/Http/Middleware/CheckUserIsActive.php` agar mendukung mode Web (session) dan API stateless (langsung mencabut token Sanctum + mengembalikan JSON `403 ACCOUNT_INACTIVE`).
+     - Menambahkan Global JSON Exception Handler pada `bootstrap/app.php` untuk seluruh rute `/api/*` (`401`, `403`, `404`, `422`, `429`).
+  2. **Shared Service Layer & API Resources (`MOB-03`)**:
+     - Mengekstrak `app/Services/DashboardService.php` (kini digunakan bersama oleh Web `DashboardController` dan Mobile `Api\V1\DashboardController`) serta `app/Services/ServiceOrderService.php` (registrasi servis + DP, update operasional/penuh, `syncServiceFinancials` idempoten & reversible, garansi, attach/detach sparepart).
+     - Membuat 5 API Resource di `app/Http/Resources/V1/`: `UserResource`, `ServiceOrderResource`, `WarrantyResource`, `TransactionResource`, `NotificationResource`.
+  3. **Controller & Routing `/api/v1` (`MOB-02`, `MOB-04`, `MOB-05`, `MOB-06`, sebagian `MOB-08`/`MOB-09`)**:
+     - `Api\V1\AuthController`: Login (Bearer Token + roles), `me`, `logout`, update profil & password.
+     - `Api\V1\DashboardController`: Dashboard multi-periode (`today`/`week`/`month`/`year`) dengan proteksi angka keuangan berdasarkan role + AI Business Insight.
+     - `Api\V1\ServiceOrderController`: Daftar servis, Kanban grouped, CRUD, attach/detach sparepart, trigger WA, download PDF 80mm, JSON struk thermal printer, autocomplete pelanggan.
+     - `Api\V1\WarrantyController`: List, Void (Admin/Pegawai), Claim (buat nota Rp 0).
+     - `Api\V1\FinanceController`: Cashflow (Admin/Pegawai) dan Profit & Loss (Administrator only).
+     - `Api\V1\ChatController`, `NotificationController`, `InventorySearchController`.
+     - Pendaftaran seluruh endpoint terproteksi RBAC di `routes/api.php` beserta `Broadcast::routes` Sanctum untuk Reverb WebSocket.
+  4. **Postman Collection v2.1**:
+     - Membuat [`docs/postman/anugerah-computer-api-v1.postman_collection.json`](./postman/anugerah-computer-api-v1.postman_collection.json) lengkap dengan skrip otomatis penyimpan `{{token}}` & `{{service_id}}` serta 3 skenario login role (`administrator`, `pegawai`, `teknisi`) untuk pengujian RBAC langsung di Postman.
+- **Catatan Eksekusi Terminal**: Jalankan `composer require laravel/sanctum && php artisan vendor:publish --provider="Laravel\Sanctum\SanctumServiceProvider" && php artisan migrate` pada direktori proyek sebelum mulai menguji di Postman.
+
+---
+
+### [2026-12-01] - Penyusunan PRD Aplikasi Mobile (Flutter) & Spesifikasi Teknis Backend REST API (`/api/v1`)
+- **Kategori**: Perencanaan Arsitektur, Mobile API & Dokumentasi
+- **Latar Belakang**: Rencana ekspansi dashboard operasional toko ke platform mobile menggunakan **Flutter** untuk 3 peran (`administrator`, `teknisi`, `pegawai`) yang berbagi satu backend Laravel 13.
+- **Dokumen yang Dibuat & Diperbarui**:
+  1. **[`docs/PRD_MOBILE_FLUTTER.md`](./PRD_MOBILE_FLUTTER.md)**:
+     - Merumuskan arsitektur tingkat tinggi (Flutter ↔ Laravel 13 REST API `/api/v1` + Reverb WebSocket + FCM).
+     - Menetapkan **Matriks Hak Akses Role (RBAC)** terperinci untuk `administrator`, `pegawai` (Kasir), dan `teknisi`.
+     - Merinci alur layar & spesifikasi fungsional seluruh modul (Auth, Dashboard & AI Insight, Servis & Kanban dengan proteksi DP/Pelunasan/Refund/Rollback, Garansi, POS/Trade-In, Inventaris, Keuangan, CRM & Live Chat WA, serta Panel Admin).
+     - Menyusun roadmap implementasi 3 fase yang terukur.
+  2. **[`docs/API_SPEC_MOBILE.md`](./API_SPEC_MOBILE.md)**:
+     - Mendokumentasikan 6 persiapan pondasi backend wajib: instalasi `laravel/sanctum`, trait `HasApiTokens`, refactor `CheckUserIsActive` agar stateless-safe (JSON `403` + revoke token), Global JSON Exception Handler di `bootstrap/app.php`, ekstraksi *Shared Service Layer* (`app/Services/`), serta standar *Full URL* gambar & Reverb auth.
+     - Menetapkan standar amplop JSON (`success`, `message`, `data`, `meta`, `errors`) serta kontrak enum baku (`ServiceStatus`, `TransactionType`, `TransactionCategory`, `PaymentMethod`).
+     - Menyusun katalog lengkap seluruh endpoint `/api/v1/*`, payload contoh, channel Reverb, skema FCM, dan panduan integrasi `Dio` di Flutter.
+  3. **Pembaruan Indeks & Tracker**: Mendaftarkan kedua dokumen di `docs/README.md` dan menambahkan daftar checklist modul **Mobile API (`MOB-01` s/d `MOB-12`)** di `docs/PROGRESS_TRACKER.md`.
+- **Dampak**: Pengembangan backend API dan aplikasi Flutter kini memiliki cetak biru (*blueprint*) tunggal yang jelas, terarah, dan bebas ambiguitas antar-modul.
+
+---
+
 ### [2026-11-14] - Perbaikan Pembukuan Pelunasan vs DP di Arus Kas & Penyempurnaan UI Kasir Penyerahan Unit
 - **Kategori**: Integritas Keuangan & Antarmuka Kasir (UI/UX)
 - **Masalah yang Ditemukan (Root Causes)**:

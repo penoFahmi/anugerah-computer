@@ -11,13 +11,30 @@ class CheckUserIsActive
 {
     /**
      * Blokir akses jika akun pegawai dinonaktifkan oleh admin.
+     * Mendukung mode Web (Session/Inertia) dan Mobile API (Sanctum Stateless).
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if (Auth::check() && ! Auth::user()->is_active) {
+        $user = $request->user();
+
+        if ($user && ! $user->is_active) {
             // Flush cache permission Spatie agar tidak ada sisa sesi
             app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
 
+            // Mode Mobile API (Sanctum / JSON): langsung revoke token & kembalikan 403 JSON
+            if ($request->expectsJson() || $request->is('api/*')) {
+                if (method_exists($user, 'currentAccessToken') && $user->currentAccessToken()) {
+                    $user->currentAccessToken()->delete();
+                }
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Akun Anda telah dinonaktifkan. Hubungi administrator.',
+                    'error_code' => 'ACCOUNT_INACTIVE',
+                ], 403);
+            }
+
+            // Mode Web (Session / Inertia)
             Auth::logout();
 
             $request->session()->invalidate();

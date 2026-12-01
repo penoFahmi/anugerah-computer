@@ -1,7 +1,7 @@
 # 📊 Progress Tracker & Status Fitur
 
-*Terakhir Diperbarui: 14 November 2026*  
-*Status Keseluruhan Proyek: **~90% Selesai***
+*Terakhir Diperbarui: 1 Desember 2026*  
+*Status Keseluruhan Proyek: **~92% Selesai (Web) | Fase Perencanaan (Mobile API)***
 
 ---
 
@@ -138,4 +138,24 @@
 | TST-02 | Strict Type Checking (`tsc --noEmit`) | 🟡 75 Warning | Perlu penyesuaian tipe `PageProps` Inertia dan export interface. |
 | TST-03 | Automated Feature Tests (`php artisan test`) | 🔴 Belum | Perlu penambahan suite pengujian khusus alur Servis, POS, Garansi, dan Webhook AI. |
 | TST-04 | Demo Seeder Komprehensif | 🔴 Belum | Perlu seeder sampel data operasional untuk presentasi/sidang skripsi. |
+
+---
+
+## 12. 📱 Modul Backend REST API Mobile (`/api/v1` untuk Flutter)
+*Referensi Lengkap: [`PRD_MOBILE_FLUTTER.md`](./PRD_MOBILE_FLUTTER.md) & [`API_SPEC_MOBILE.md`](./API_SPEC_MOBILE.md)*
+
+| ID | Fitur / Komponen Backend API | Fase | Status | Catatan Teknis / Detail |
+| :---: | :--- | :---: | :---: | :--- |
+| MOB-00 | PRD & Spesifikasi Kontrak API (`/api/v1`) | Persiapan | 🟢 Selesai | Dokumen `PRD_MOBILE_FLUTTER.md` dan `API_SPEC_MOBILE.md` selesai disusun. |
+| MOB-01 | Pondasi Sanctum, RBAC & Global JSON Error Handler | Fase 1 | 🟢 Selesai | `laravel/sanctum` terpasang & termigrasi, `ApiResponse` trait, `User::HasApiTokens`, `CheckUserIsActive` dual-mode (JSON 403 + revoke token), global JSON Exception Handler di `bootstrap/app.php`. Lolos uji Postman. |
+| MOB-02 | API Autentikasi & Profil (`/api/v1/auth/*`) | Fase 1 | 🟢 Selesai | `Api\V1\AuthController` (Login Bearer Token + Roles, `me`, `logout`, update profil & ganti password). |
+| MOB-03 | Shared Service Layer (Servis, Dashboard) | Fase 1 | 🟢 Selesai | `DashboardService` & `ServiceOrderService` diekstrak agar Web & Mobile berbagi 1 sumber logika bisnis (DP, pelunasan, refund, rollback). |
+| MOB-04 | API Dashboard & AI Business Insight | Fase 1 | 🟢 Selesai | `Api\V1\DashboardController`: filter periode `today`/`week`/`month`/`year`, pembatasan angka keuangan untuk teknisi, AI Copilot. |
+| MOB-05 | API Servis, Kanban, Sparepart & Nota PDF/Thermal | Fase 1 | 🟢 Selesai | `Api\V1\ServiceOrderController` & `InventorySearchController`: CRUD Servis, Kanban grouped, attach/detach sparepart, DP/Pelunasan/Refund/Rollback, trigger WA, stream PDF 80mm & JSON struk thermal. |
+| MOB-06 | API Garansi, Live Chat WA & Notifikasi | Fase 1 | 🟢 Selesai | `Api\V1\WarrantyController`, `ChatController`, `NotificationController` + Postman Collection v2.1 siap import (`docs/postman/anugerah-computer-api-v1.postman_collection.json`). |
+| MOB-07 | API Penjualan (POS Checkout, Trade-In, Online Booking) | Fase 2 | 🔴 Belum | Transaksi POS atomik, pembelian unit bekas (multipart foto), manajemen booking online. |
+| MOB-08 | API Inventaris & Pengadaan (Products, Spareparts, Procurement) | Fase 2 | 🟡 Parsial | Search sparepart & product (Full URL) selesai di Fase 1; CRUD lengkap & procurement di Fase 2. |
+| MOB-09 | API Keuangan & CRM (`cashflow`, `profit-loss`, `customers`) | Fase 2 | 🟡 Parsial | `Api\V1\FinanceController` (`cashflow` Admin/Pegawai & `profit-loss` Admin-only) + `customers/search` selesai; CRUD CRM penuh di Fase 2. |
+| MOB-10 | API Panel Khusus Administrator (`/api/v1/admin/*`) | Fase 3 | 🔴 Belum | Pegawai (CRUD/toggle status + revoke token/reset PW), Recycle Bin, Config WA, Logs AI, Testimoni, Store Settings. |
+| MOB-11 | Real-Time Reverb WebSocket Auth & FCM Push Notification | Fase 3 | 🔴 Belum | `/api/broadcasting/auth` dengan Sanctum + tabel `user_device_tokens` & integrasi FCM. |
 

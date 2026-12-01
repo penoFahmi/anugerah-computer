@@ -14,6 +14,8 @@ Folder `docs/` ini berfungsi sebagai *single source of truth* untuk memantau sta
 | **[`REVISI_LOG.md`](./REVISI_LOG.md)** | **Buku Catatan Revisi.** Log historis setiap kali ada perbaikan, masukan dari dosen pembimbing/owner, atau modifikasi logika bisnis. |
 | **[`DAFTAR_FITUR.md`](./DAFTAR_FITUR.md)** | **Katalog Spesifikasi Fungsional.** Penjelasan rinci fungsi setiap modul sistem, aktor yang terlibat, dan alur kerjanya. |
 | **[`CATATAN_TEKNIS_DAN_ISSUES.md`](./CATATAN_TEKNIS_DAN_ISSUES.md)** | **Technical Debt & Bug Tracking.** Catatan error, issue typecheck TypeScript, dependensi microservice, dan panduan lingkungan pengujian. |
+| **[`PRD_MOBILE_FLUTTER.md`](./PRD_MOBILE_FLUTTER.md)** | **PRD Aplikasi Mobile (Flutter).** Spesifikasi produk, matriks hak akses role (`administrator`, `pegawai`, `teknisi`), alur layar, dan roadmap 3 fase aplikasi mobile. |
+| **[`API_SPEC_MOBILE.md`](./API_SPEC_MOBILE.md)** | **Spesifikasi Teknis REST API (`/api/v1`).** Blueprint persiapan backend Laravel 13 + Sanctum, Shared Service Layer, kontrak endpoint JSON, Reverb WebSocket, dan panduan integrasi Flutter. |
 
 ---
 

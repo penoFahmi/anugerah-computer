@@ -1,63 +1,83 @@
-import { Link } from '@inertiajs/react';
-import { PlusCircle, ShoppingCart, Wallet, ArrowRight } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { Link, usePage } from '@inertiajs/react';
+import { ArrowRight, Bookmark, Columns3, PlusCircle, ShoppingCart, Wallet } from 'lucide-react';
 
 export function QuickActions() {
+    const { auth } = usePage<any>().props;
+    const roles: string[] = auth?.user?.roles ?? [];
+    const canTransact = roles.includes('administrator') || roles.includes('pegawai');
+
+    const actions = [
+        {
+            label: 'Antrean Servis',
+            sub: 'Terima / kelola nota',
+            href: '/services',
+            icon: PlusCircle,
+            iconClass: 'bg-blue-100 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400',
+            show: true,
+        },
+        {
+            label: 'Kanban Teknisi',
+            sub: 'Papan progres bengkel',
+            href: '/kanban',
+            icon: Columns3,
+            iconClass: 'bg-purple-100 text-purple-600 dark:bg-purple-950/60 dark:text-purple-400',
+            show: true,
+        },
+        {
+            label: 'Kasir (POS)',
+            sub: 'Jual laptop & sparepart',
+            href: '/sales/pos',
+            icon: ShoppingCart,
+            iconClass: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400',
+            show: canTransact,
+        },
+        {
+            label: 'Arus Kas',
+            sub: 'Catat kas & cek laci',
+            href: '/finance/cashflow',
+            icon: Wallet,
+            iconClass: 'bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400',
+            show: canTransact,
+        },
+        {
+            label: 'Pesanan Daring',
+            sub: 'Cek booking katalog',
+            href: '/sales/online',
+            icon: Bookmark,
+            iconClass: 'bg-rose-100 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400',
+            show: canTransact,
+        },
+    ].filter((item) => item.show);
+
     return (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Link href="/services" className="col-span-1 block group outline-none">
-                <motion.div 
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    className="relative overflow-hidden rounded-xl bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800/30 p-5 transition-colors group-hover:border-blue-300 dark:group-hover:border-blue-700"
-                >
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-3">
-                            <div className="p-2.5 bg-blue-500 rounded-lg text-white shadow-sm">
-                                <PlusCircle className="h-5 w-5" />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {actions.map((item) => {
+                const Icon = item.icon;
+                return (
+                    <Link
+                        key={item.href}
+                        href={item.href}
+                        className="group flex items-center justify-between gap-2 rounded-xl border bg-card p-3 shadow-2xs transition-all hover:border-primary/40 hover:bg-muted/30"
+                    >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                            <div
+                                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${item.iconClass}`}
+                            >
+                                <Icon className="h-4 w-4" />
                             </div>
-                            <span className="font-semibold text-blue-900 dark:text-blue-100">Buat Servis Baru</span>
-                        </div>
-                        <ArrowRight className="h-4 w-4 text-blue-400 group-hover:text-blue-600 dark:group-hover:text-blue-300 transition-colors group-hover:translate-x-1 duration-300" />
-                    </div>
-                </motion.div>
-            </Link>
-
-            <Link href="/sales/pos" className="col-span-1 block group outline-none">
-                <motion.div 
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    className="relative overflow-hidden rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-100 dark:border-emerald-800/30 p-5 transition-colors group-hover:border-emerald-300 dark:group-hover:border-emerald-700"
-                >
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-3">
-                            <div className="p-2.5 bg-emerald-500 rounded-lg text-white shadow-sm">
-                                <ShoppingCart className="h-5 w-5" />
+                            <div className="min-w-0">
+                                <p className="truncate text-xs font-semibold text-foreground sm:text-sm">
+                                    {item.label}
+                                </p>
+                                <p className="truncate text-xs text-muted-foreground">
+                                    {item.sub}
+                                </p>
                             </div>
-                            <span className="font-semibold text-emerald-900 dark:text-emerald-100">Buka Kasir (POS)</span>
                         </div>
-                        <ArrowRight className="h-4 w-4 text-emerald-400 group-hover:text-emerald-600 dark:group-hover:text-emerald-300 transition-colors group-hover:translate-x-1 duration-300" />
-                    </div>
-                </motion.div>
-            </Link>
-
-            <Link href="/finance/cashflow" className="col-span-1 block group outline-none">
-                <motion.div 
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    className="relative overflow-hidden rounded-xl bg-rose-50 dark:bg-rose-900/20 border border-rose-100 dark:border-rose-800/30 p-5 transition-colors group-hover:border-rose-300 dark:group-hover:border-rose-700"
-                >
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-3">
-                            <div className="p-2.5 bg-rose-500 rounded-lg text-white shadow-sm">
-                                <Wallet className="h-5 w-5" />
-                            </div>
-                            <span className="font-semibold text-rose-900 dark:text-rose-100">Catat Pengeluaran</span>
-                        </div>
-                        <ArrowRight className="h-4 w-4 text-rose-400 group-hover:text-rose-600 dark:group-hover:text-rose-300 transition-colors group-hover:translate-x-1 duration-300" />
-                    </div>
-                </motion.div>
-            </Link>
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                    </Link>
+                );
+            })}
         </div>
     );
 }

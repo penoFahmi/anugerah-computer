@@ -1,7 +1,7 @@
 # 📊 Progress Tracker & Status Fitur
 
 *Terakhir Diperbarui: 5 Desember 2026*  
-*Status Keseluruhan Proyek: **~99% Selesai (Web — Seluruh Modul Operasional & SOP Servis Tuntas) | Fase 1 Selesai (Mobile API — Dijeda)***
+*Status Keseluruhan Proyek: **100% Feature-Complete (Web v1.0 — Siap Tahap QA & Automated Testing) | Fase 1 Selesai (Mobile API — Dijeda)***
 
 ---
 
@@ -47,15 +47,15 @@
 | POS-02 | Pemrosesan Transaksi Atomik POS & Garansi Laptop | 🟢 Selesai | `DB::transaction` + `lockForUpdate()`: hitung ulang 100% harga & subtotal dari DB, anti duplikat laptop, nomor faktur `INV-`, potong stok sparepart, update laptop `sold`, terbit **Kartu Garansi otomatis** (`warranty_days > 0`), catat kas masuk (`POS_RETAIL`), dan proteksi RBAC `administrator\|pegawai`. |
 | POS-03 | Cetak Struk Belanja Termal 80mm & Riwayat Kasir Hari Ini | 🟢 Selesai | Listener `router.on('flash')` untuk auto-buka struk dinamis (`StoreSetting`, kasir, pelanggan, metode bayar, item asli, kode garansi), CSS `@media print` 80mm bersih di `app.css`, + modal **Riwayat POS Hari Ini** (`withTrashed`) untuk cetak ulang struk. |
 | POS-04 | Pembelian Laptop Bekas / Trade-In (`/sales/trade-in`) | 🟢 Selesai | Catat unit bekas (`TRD-`), 3 KPI, filter metode/tanggal/pencarian HP (`08`↔`62`), modal detail, integrasi kas keluar (`TRADE_IN`), dan aksi **"Masukkan ke Katalog Laptop"** (HPP & foto otomatis). |
-| POS-05 | Antrean Pesanan Daring (`/sales/online`) | 🟢 Selesai | 4 KPI klik-filter, pencarian HP ternormalisasi, aksi **Konfirmasi** (perpanjang 24 jam), **Selesaikan & Bayar** (terbit `INV-`, masuk Arus Kas `POS_RETAIL`, laptop jadi `sold`), **Batalkan** (kembalikan laptop ke `ready`), dan pintasan Chat WA. |
-| POS-06 | Formulir Booking Online dari Katalog Publik (`/katalog` & `/`) | 🟢 Selesai | Modal booking di `/katalog` dan beranda (`/`), endpoint publik `POST /katalog/book` (`throttle:10,1` + `lockForUpdate`), nomor `BKG-YYYYMMDD-XXX`, kunci unit `booked` 24 jam, salin kode booking, dan tombol konfirmasi WA otomatis. |
+| POS-05 | Antrean Pesanan Daring (`/sales/online`) | 🟢 Selesai | 4 KPI klik-filter, pencarian HP ternormalisasi, notifikasi real-time Reverb + suara + auto-refresh, aksi **Konfirmasi** (perpanjang 24 jam), **Selesaikan & Bayar** (terbit `INV-`, masuk Arus Kas `POS_RETAIL`, laptop jadi `sold`), **Batalkan** (kembalikan laptop ke `ready`), dan pintasan Chat WA. |
+| POS-06 | Formulir Booking Online & Detail Unit Publik (`/katalog`, `/katalog/{slug}`, `/`) | 🟢 Selesai | Halaman detail `/katalog/{slug}` dengan galeri swipe multi-angle + Fullscreen Lightbox (Portal), dual pemesanan (Booking Web kunci 24 jam `BKG-YYYYMMDD-XXX` + Pesan/Tanya WA otomatis), salin link unit, dan sticky bottom CTA mobile. |
 
 ---
 
 ## 4. 📦 Modul Inventaris & Stok
 | ID | Fitur | Status | Catatan Teknis / Detail |
 | :---: | :--- | :---: | :--- |
-| INV-01 | Katalog Unit Laptop/PC, KPI & Preview (`/inventory/products`) | 🟢 Selesai | CRUD laptop (RBAC Admin/Pegawai), foto aman saat soft-delete, 4 KPI, pencarian spesifikasi (`CPU/RAM/Storage/VGA`), estimasi margin & HPP khusus Admin, serta modal preview detail unit. |
+| INV-01 | Katalog Unit Laptop/PC, Multi-Foto 4:3 Cropper & Preview (`/inventory/products`) | 🟢 Selesai | CRUD laptop (RBAC Admin/Pegawai), multi-upload hingga 8 angle (`product_images`) dengan auto-crop `4:3` WebP + modal crop interaktif (geser/zoom/putar `90°`), pilih cover & urutan, 4 KPI, pencarian spesifikasi, HPP/margin khusus Admin (tanpa blur), serta preview galeri multi-foto. |
 | INV-02 | Manajemen Sparepart, Pemakaian & Stock Opname (`/inventory/spareparts`) | 🟢 Selesai | 4 KPI (termasuk Nilai Aset HPP khusus Admin), badge `Minus (-X)` dari servis, filter Menipis/Habis/Minus, jejak pemakaian Servis & POS, dan fitur **Stock Opname** khusus Admin. |
 | INV-03 | Peringatan Stok Menipis & Proteksi POS (*Low Stock & Anti Double-Sell*) | 🟢 Selesai | Deteksi otomatis stok menipis (1–5) & minus (`< 0`), fix bug `orWhere` pencarian produk POS, serta penguncian `lockForUpdate` stok sparepart & status `ready` laptop saat checkout POS. |
 | INV-04 | Pengadaan Barang / Procurement (`/inventory/procurement`) | 🟢 Selesai | 3 KPI, filter pencarian/metode/tanggal, form restock berformat Rupiah + auto-fill HPP + metode bayar (`Tunai`/`Transfer`/`QRIS`), modal detail pengadaan, dan integrasi kas toko. |
@@ -124,7 +124,7 @@
 ## 10. 🌐 Pengaturan Toko, Landing Page & Testimoni
 | ID | Fitur | Status | Catatan Teknis / Detail |
 | :---: | :--- | :---: | :--- |
-| SET-01 | Konfigurasi Informasi Toko (`/settings/store`) | 🟢 Selesai | Nama toko, kontak WA/sosmed, jam operasional, alamat, maps embed, dan upload logo toko. |
+| SET-01 | Konfigurasi Informasi & Branding Toko (`/settings/store`) | 🟢 Selesai | Khusus Administrator (RBAC), nama toko, logo (preview + hapus + sinkron global ke Sidebar, Login, Favicon, Landing, Struk POS & Kop PDF), kontak WA/sosmed, jam operasional, alamat, maps embed, dan pemilih ikon visual untuk Layanan & Keunggulan. |
 | SET-02 | Banner Slider Hero Landing Page | 🟢 Selesai | Upload multiple gambar slider dengan penyimpanan di disk public. |
 | SET-03 | Manajemen Testimoni Publik (`/testimonials`) | 🟢 Selesai | 4 KPI moderasi (Total, Menunggu, Disetujui, Rating Rata-Rata), filter status/rating/pencarian, paginasi standar, setujui/tolak/tunda, dan hapus via `AlertDialog`. |
 | SET-04 | Formulir Kirim Ulasan Publik | 🟢 Selesai | Form rating bintang dan komentar langsung dari landing page (`/`). |
@@ -138,7 +138,7 @@
 | :---: | :--- | :---: | :--- |
 | TST-01 | Build Frontend Produksi (`npm run build`) | 🟢 Lolos | Vite/Rolldown berhasil build 100% tanpa kegagalan fatal. |
 | TST-02 | Strict Type Checking (`tsc --noEmit`) | 🟡 75 Warning | Perlu penyesuaian tipe `PageProps` Inertia dan export interface. |
-| TST-03 | Automated Feature Tests (`php artisan test`) | 🔴 Belum | Perlu penambahan suite pengujian khusus alur Servis, POS, Garansi, dan Webhook AI. |
+| TST-03 | Automated Feature Tests (`php artisan test`) | 🟢 Selesai | 4 suite Pest v4 dibuat: `ServiceOrderFlowTest`, `PosAndWarrantyFlowTest`, `OnlineBookingAndCatalogMediaTest`, dan `RbacAndStoreSettingsTest`. |
 | TST-04 | Demo Seeder Komprehensif | 🔴 Belum | Perlu seeder sampel data operasional untuk presentasi/sidang skripsi. |
 
 ---

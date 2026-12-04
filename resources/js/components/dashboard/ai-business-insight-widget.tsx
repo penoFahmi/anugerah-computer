@@ -41,7 +41,7 @@ export function AiBusinessInsightWidget() {
                     <div className="flex-1 space-y-1.5">
                         <h3 className="text-sm font-bold text-indigo-100 uppercase tracking-wider flex items-center gap-2">
                             AI Business Insight
-                            <span className="bg-fuchsia-500/20 text-fuchsia-200 text-[10px] px-2 py-0.5 rounded-full border border-fuchsia-500/30">Beta</span>
+                            <span className="bg-fuchsia-500/20 text-fuchsia-200 text-xs px-2 py-0.5 rounded-full border border-fuchsia-500/30">AI Copilot</span>
                         </h3>
                         {loading ? (
                             <div className="space-y-2 animate-pulse pt-1">

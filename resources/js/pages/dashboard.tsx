@@ -3,13 +3,11 @@ import {
     ArrowUpRight,
     ArrowDownRight,
     Wrench,
-    DollarSign,
     Wallet,
     Sun,
     Moon,
     Sunset,
     Calendar,
-    Sparkles,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 
@@ -29,7 +27,12 @@ interface DashboardProps {
         income: number;
         expense: number;
         profit: number;
+        pos_sales?: number;
+        service_revenue?: number;
         active_services: number;
+        service_in?: number;
+        service_done?: number;
+        pos_count?: number;
     };
     chart_data?: {
         finance: FinanceChartItem[];
@@ -51,7 +54,7 @@ export default function Dashboard({
     chart_data
 }: DashboardProps) {
     const user = usePage().props.auth.user;
-    
+
     const formatCurrency = (amount: number) => {
         return new Intl.NumberFormat('id-ID', {
             style: 'currency',
@@ -84,18 +87,17 @@ export default function Dashboard({
         GreetingIcon = Sunset;
     }
 
-    // Animation variants
     const containerVariants = {
         hidden: { opacity: 0 },
         show: {
             opacity: 1,
-            transition: { staggerChildren: 0.08 }
+            transition: { staggerChildren: 0.06 }
         }
     };
-    
+
     const itemVariants = {
-        hidden: { opacity: 0, y: 15 },
-        show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 320, damping: 25 } }
+        hidden: { opacity: 0, y: 12 },
+        show: { opacity: 1, y: 0, transition: { type: "spring" as const, stiffness: 320, damping: 26 } }
     };
 
     const isProfitPositive = (stats?.profit ?? 0) >= 0;
@@ -103,27 +105,28 @@ export default function Dashboard({
     return (
         <>
             <Head title="Dashboard" />
-            <motion.div 
-                className="flex flex-1 flex-col gap-6 p-6"
+            <motion.div
+                className="flex flex-1 flex-col gap-6 p-4 md:p-6"
                 variants={containerVariants}
                 initial="hidden"
                 animate="show"
             >
-                {/* Hero Greeting Section & Filter Periode Arus Kas */}
+                {/* BARIS 1: Header Sapaan & Filter Periode Global Tunggal */}
                 <motion.div variants={itemVariants} className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                            <GreetingIcon className="h-6 w-6 text-amber-500" />
-                            {greeting}, {user.name.split(' ')[0]}! 👋
+                        <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                            <GreetingIcon className="h-6 w-6 text-amber-500 shrink-0" />
+                            <span>{greeting}, {user.name.split(' ')[0]}!</span>
                         </h1>
                         <p className="text-muted-foreground text-sm mt-0.5">
-                            Ringkasan performa finansial dan operasional toko &bull; <span className="font-medium text-slate-700 dark:text-slate-300">{period_label}</span>
+                            Ringkasan performa finansial &amp; operasional toko &bull;{' '}
+                            <span className="font-medium text-foreground">{period_label}</span>
                         </p>
                     </div>
 
-                    {/* Filter Global Arus Kas */}
-                    <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700/80 self-start sm:self-auto shadow-xs">
-                        <Calendar className="w-4 h-4 ml-2 text-slate-400" />
+                    {/* Filter Periode Tunggal */}
+                    <div className="flex items-center gap-1 bg-muted/70 p-1 rounded-xl border border-border self-start sm:self-auto shadow-2xs">
+                        <Calendar className="w-4 h-4 ml-2 mr-1 text-muted-foreground shrink-0" />
                         {periodTabs.map((tab) => {
                             const active = period === tab.value;
                             return (
@@ -134,8 +137,8 @@ export default function Dashboard({
                                     className={cn(
                                         "px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer",
                                         active
-                                            ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs font-semibold"
-                                            : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
+                                            ? "bg-background text-foreground shadow-xs font-semibold"
+                                            : "text-muted-foreground hover:text-foreground"
                                     )}
                                 >
                                     {tab.label}
@@ -145,61 +148,55 @@ export default function Dashboard({
                     </div>
                 </motion.div>
 
-                {/* AI Business Insight Banner */}
-                <motion.div variants={itemVariants}>
-                    <AiBusinessInsightWidget />
-                </motion.div>
-
-                {/* Bagian Atas: 4 Kartu Statistik Finansial & Operasional */}
-                <motion.div variants={itemVariants} className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-                    {/* Kartu Pemasukan */}
+                {/* BARIS 2: 4 Kartu KPI Utama (Finansial & Aktivitas Operasional) */}
+                <motion.div variants={itemVariants} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    {/* Kartu 1: Total Pemasukan */}
                     <Card className="hover:shadow-md transition-shadow border-slate-200/80 dark:border-slate-800">
                         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-400">
+                            <CardTitle className="text-sm font-medium text-muted-foreground">
                                 Total Pemasukan
                             </CardTitle>
-                            <div className="p-2 bg-emerald-100 dark:bg-emerald-950/40 rounded-xl">
+                            <div className="p-2 bg-emerald-100 dark:bg-emerald-950/50 rounded-xl">
                                 <ArrowUpRight className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                             </div>
                         </CardHeader>
                         <CardContent>
-                            <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                            <div className="text-2xl font-bold font-mono tracking-tight text-foreground">
                                 {formatCurrency(stats?.income || 0)}
                             </div>
-                            <p className="text-xs text-muted-foreground mt-1 flex items-center">
-                                <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5" />
-                                Dari kasir POS & pelunasan servis
+                            <p className="text-xs text-muted-foreground mt-1.5 truncate">
+                                Servis <span className="font-semibold text-foreground">{formatCurrency(stats?.service_revenue || 0)}</span> &bull; POS <span className="font-semibold text-foreground">{formatCurrency(stats?.pos_sales || 0)}</span>
                             </p>
                         </CardContent>
                     </Card>
 
-                    {/* Kartu Pengeluaran */}
+                    {/* Kartu 2: Total Pengeluaran */}
                     <Card className="hover:shadow-md transition-shadow border-slate-200/80 dark:border-slate-800">
                         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-400">
+                            <CardTitle className="text-sm font-medium text-muted-foreground">
                                 Total Pengeluaran
                             </CardTitle>
-                            <div className="p-2 bg-rose-100 dark:bg-rose-950/40 rounded-xl">
+                            <div className="p-2 bg-rose-100 dark:bg-rose-950/50 rounded-xl">
                                 <ArrowDownRight className="h-4 w-4 text-rose-600 dark:text-rose-400" />
                             </div>
                         </CardHeader>
                         <CardContent>
-                            <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                            <div className="text-2xl font-bold font-mono tracking-tight text-foreground">
                                 {formatCurrency(stats?.expense || 0)}
                             </div>
-                            <p className="text-xs text-muted-foreground mt-1 flex items-center">
-                                <span className="inline-block w-1.5 h-1.5 rounded-full bg-rose-500 mr-1.5" />
-                                Restock stok & beli unit bekas
+                            <p className="text-xs text-muted-foreground mt-1.5 flex items-center">
+                                <span className="inline-block w-1.5 h-1.5 rounded-full bg-rose-500 mr-1.5 shrink-0" />
+                                Belanja stok, unit bekas &amp; refund DP
                             </p>
                         </CardContent>
                     </Card>
 
-                    {/* Kartu Arus Kas Bersih (Laba/Rugi) */}
+                    {/* Kartu 3: Arus Kas Bersih (Laba) */}
                     <Card className={cn(
                         "hover:shadow-md transition-shadow border",
                         isProfitPositive
-                            ? "bg-gradient-to-br from-indigo-50/60 to-emerald-50/40 dark:from-slate-900 dark:to-emerald-950/20 border-indigo-100 dark:border-indigo-950/40"
-                            : "bg-gradient-to-br from-rose-50/60 to-orange-50/40 dark:from-slate-900 dark:to-rose-950/20 border-rose-200 dark:border-rose-950/40"
+                            ? "bg-gradient-to-br from-indigo-50/70 to-emerald-50/40 dark:from-slate-900 dark:to-emerald-950/20 border-indigo-100 dark:border-indigo-950/50"
+                            : "bg-gradient-to-br from-rose-50/70 to-orange-50/40 dark:from-slate-900 dark:to-rose-950/20 border-rose-200 dark:border-rose-950/50"
                     )}>
                         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                             <CardTitle className={cn(
@@ -220,64 +217,66 @@ export default function Dashboard({
                         </CardHeader>
                         <CardContent>
                             <div className={cn(
-                                "text-2xl font-black tracking-tight",
+                                "text-2xl font-black font-mono tracking-tight",
                                 isProfitPositive ? "text-indigo-900 dark:text-indigo-200" : "text-rose-700 dark:text-rose-400"
                             )}>
                                 {(stats?.profit ?? 0) > 0 ? '+' : ''}{formatCurrency(stats?.profit || 0)}
                             </div>
                             <p className={cn(
-                                "text-xs mt-1 font-medium",
+                                "text-xs mt-1.5 font-medium",
                                 isProfitPositive ? "text-indigo-600/80 dark:text-indigo-400/80" : "text-rose-600/80 dark:text-rose-400/80"
                             )}>
-                                {isProfitPositive ? "Profit operasional positif" : "Pengeluaran melebihi pemasukan"}
+                                {isProfitPositive ? "Surplus operasional positif" : "Pengeluaran melebihi pemasukan"}
                             </p>
                         </CardContent>
                     </Card>
 
-                    {/* Kartu Servis Aktif */}
+                    {/* Kartu 4: Aktivitas Servis & POS */}
                     <Card className="hover:shadow-md transition-shadow border-slate-200/80 dark:border-slate-800">
                         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-400">
-                                Servis Berjalan
+                            <CardTitle className="text-sm font-medium text-muted-foreground">
+                                Aktivitas Servis &amp; POS
                             </CardTitle>
-                            <div className="p-2 bg-blue-100 dark:bg-blue-950/40 rounded-xl">
+                            <div className="p-2 bg-blue-100 dark:bg-blue-950/50 rounded-xl">
                                 <Wrench className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                             </div>
                         </CardHeader>
                         <CardContent>
-                            <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                                {stats?.active_services || 0} <span className="text-sm font-normal text-muted-foreground">Unit</span>
+                            <div className="text-2xl font-bold font-mono tracking-tight text-foreground">
+                                {stats?.active_services || 0}{' '}
+                                <span className="text-sm font-sans font-normal text-muted-foreground">Unit Aktif</span>
                             </div>
-                            <p className="text-xs text-muted-foreground mt-1">
-                                Perangkat sedang dalam penanganan
+                            <p className="text-xs text-muted-foreground mt-1.5">
+                                <span className="font-semibold text-blue-600 dark:text-blue-400">+{stats?.service_in || 0} Masuk</span> &bull;{' '}
+                                <span className="font-semibold text-emerald-600 dark:text-emerald-400">{stats?.service_done || 0} Selesai</span> &bull;{' '}
+                                <span className="font-semibold text-purple-600 dark:text-purple-400">{stats?.pos_count || 0} POS</span>
                             </p>
                         </CardContent>
                     </Card>
                 </motion.div>
 
-                {/* Baris 2: Quick Actions (Aksi Cepat) */}
+                {/* BARIS 3: Grafik Utama Terpadu Full-Width (Keuangan + Servisan Masuk + POS + Filter Metrik) */}
                 <motion.div variants={itemVariants}>
-                    <QuickActions />
+                    <FinanceTrendChart
+                        data={chart_data?.finance || []}
+                        period={period}
+                        periodLabel={period_label}
+                        onPeriodChange={handlePeriodChange}
+                    />
                 </motion.div>
 
-                {/* Baris 3: Kolom Konten Utama (Arus Kas & Distribusi Status Servis) */}
-                <motion.div variants={itemVariants} className="grid gap-4 md:grid-cols-1 lg:grid-cols-7">
-                    
-                    {/* Kolom Kiri: Tren Arus Kas Toko (Lebar: 4) */}
-                    <div className="lg:col-span-4">
-                        <FinanceTrendChart
-                            data={chart_data?.finance || []}
-                            period={period}
-                            periodLabel={period_label}
-                            onPeriodChange={handlePeriodChange}
-                        />
+                {/* BARIS 4: Panel Bawah 2 Kolom Seimbang (AI Insight & Aksi Cepat | Distribusi Status Servis) */}
+                <motion.div variants={itemVariants} className="grid gap-6 lg:grid-cols-12 items-stretch">
+                    {/* Kolom Kiri (7 col): AI Copilot + Quick Actions */}
+                    <div className="lg:col-span-7 flex flex-col gap-6">
+                        <AiBusinessInsightWidget />
+                        <QuickActions />
                     </div>
 
-                    {/* Kolom Kanan: Distribusi Status Servis (Lebar: 3) */}
-                    <div className="lg:col-span-3">
+                    {/* Kolom Kanan (5 col): Distribusi Status Servis */}
+                    <div className="lg:col-span-5">
                         <ServiceStatusChart data={chart_data?.services || []} />
                     </div>
-                    
                 </motion.div>
             </motion.div>
         </>

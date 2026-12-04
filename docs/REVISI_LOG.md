@@ -4,6 +4,25 @@ Dokumen ini mencatat setiap perubahan, perbaikan bug, penyesuaian logika bisnis,
 
 ---
 
+### [2026-12-04] - Tata Ulang Layout Dashboard Utama & Grafik Terpadu Multi-Metrik dengan Filter Interaktif
+- **Kategori**: Dashboard Utama, Visualisasi Data & UX Eksekutif
+- **Perubahan yang Dilakukan**:
+  1. **Agregasi Multi-Metrik Sinkron (`app/Services/DashboardService.php`)**:
+     - Memperluas kueri time-series (per jam / 7 hari / harian / 12 bulan) untuk menggabungkan metrik keuangan & operasional secara serempak: `income` (Pemasukan), `expense` (Pengeluaran), `service_revenue` (Pendapatan Servis), `pos_sales` (Penjualan POS), `profit` (Laba Bersih), `service_in` (Servisan Masuk), `service_done` (Servisan Selesai), dan `pos_count` (Jumlah Transaksi POS).
+     - Memperkaya kartu KPI `stats` dengan rincian `service_revenue`, `pos_sales`, `service_in`, `service_done`, dan `pos_count` pada periode terpilih.
+  2. **Satu Grafik Terpadu dengan Filter Metrik (`resources/js/components/dashboard/finance-trend-chart.tsx`)**:
+     - Mengubah grafik dari `BarChart` biasa menjadi **`ComposedChart` Dual Y-Axis** (Sumbu Y Kiri untuk Rupiah, Sumbu Y Kanan untuk Jumlah Unit/Transaksi — otomatis menyesuaikan metrik yang aktif).
+     - Menambahkan **4 Preset Mode Cepat**: `Ringkasan`, `Keuangan`, `Operasional`, dan `Semua`.
+     - Menambahkan **8 Chip Filter Multi-Pilih** sehingga user bisa menyalakan/mematikan metrik secara bebas (`Pemasukan`, `Pengeluaran`, `Omset Servis`, `Penjualan POS`, `Laba Bersih`, `Servis Masuk`, `Servis Selesai`, `Trx POS`) lengkap dengan ringkasan total metrik aktif di bagian bawah grafik dan tooltip pintar (Rp vs Unit/Trx).
+  3. **Tata Ulang Hierarki Layout (`resources/js/pages/dashboard.tsx`)**:
+     - Menghapus duplikasi filter periode (kini 1 kontrol periode global bersih di header).
+     - Susunan vertikal eksekutif: **Header + Filter Periode → 4 Kartu KPI (dengan sub-rincian Servis & POS) → Grafik Utama Full-Width 12 Kolom → Panel Bawah 2 Kolom Seimbang (7:5 untuk AI Business Insight + Quick Actions | Distribusi Status Servis)**.
+  4. **Penyempurnaan `ServiceStatusChart`**:
+     - Menampilkan angka **Total Nota** tepat di tengah donut chart serta daftar legend terstruktur 2-kolom dengan angka per status.
+- **Dampak**: Dashboard utama jauh lebih bersih, informatif, tidak terasa sempit, dan memungkinkan pemilik toko membandingkan tren uang masuk/keluar sekaligus volume servisan masuk & transaksi POS dalam satu grafik yang dapat difilter bebas.
+
+---
+
 ### [2026-12-04] - Penerapan Standarisasi UI/UX Global: Pagination (`10/25/50/100/Semua`) & Rule of 2 + More Options (`⋯`)
 - **Kategori**: Standarisasi UI/UX & Konsistensi Komponen Web
 - **Perubahan yang Dilakukan**:

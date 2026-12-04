@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\TransactionCategory;
 use App\Enums\TransactionType;
 use App\Models\ServiceOrder;
 use App\Models\Transaction;
@@ -11,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 class DashboardService
 {
     /**
-     * Ambil seluruh data ringkasan dashboard dan grafik arus kas berdasarkan periode.
+     * Ambil seluruh data ringkasan dashboard dan grafik terpadu multi-metrik berdasarkan periode.
      * Dipakai bersama oleh Web Dashboard (Inertia) dan Mobile API (/api/v1/dashboard).
      */
     public function getSummary(string $period = 'today', bool $includeFinance = true): array
@@ -47,10 +48,12 @@ class DashboardService
                 break;
         }
 
+        // 1. Agregasi Finansial Periode Terpilih
         $incomeSelected = 0.0;
         $expenseSelected = 0.0;
         $profitSelected = 0.0;
-        $financeChartData = [];
+        $posSalesSelected = 0.0;
+        $serviceRevenueSelected = 0.0;
 
         if ($includeFinance) {
             $incomeSelected = (float) Transaction::where('type', TransactionType::INCOME)
@@ -61,12 +64,47 @@ class DashboardService
                 ->whereBetween('transaction_date', [$startDate, $endDate])
                 ->sum('amount');
 
+            $posSalesSelected = (float) Transaction::where('type', TransactionType::INCOME)
+                ->where('category', TransactionCategory::POS_RETAIL)
+                ->whereBetween('transaction_date', [$startDate, $endDate])
+                ->sum('amount');
+
+            $serviceRevenueSelected = (float) Transaction::where('type', TransactionType::INCOME)
+                ->whereIn('category', [
+                    TransactionCategory::DP_SERVICE,
+                    TransactionCategory::FINAL_SERVICE,
+                    TransactionCategory::CHECKING_FEE,
+                ])
+                ->whereBetween('transaction_date', [$startDate, $endDate])
+                ->sum('amount');
+
             $profitSelected = $incomeSelected - $expenseSelected;
-            $financeChartData = $this->buildFinanceChart($period, $today, $now, $startDate, $endDate);
         }
 
+        // 2. Agregasi Operasional Servis & POS Periode Terpilih
         $activeServicesCount = ServiceOrder::whereNotIn('status', ['completed', 'cancelled', 'returned', 'taken'])->count();
 
+        $serviceInPeriod = (int) ServiceOrder::whereBetween('created_at', [$startDate, $endDate])->count();
+
+        $serviceDonePeriod = (int) ServiceOrder::whereIn('status', ['completed', 'taken'])
+            ->whereBetween('updated_at', [$startDate, $endDate])
+            ->count();
+
+        $posCountPeriod = (int) DB::table('pos_transactions')
+            ->whereBetween('created_at', [$startDate, $endDate])
+            ->count();
+
+        // 3. Susun Data Grafik Terpadu (Keuangan + Operasional dalam 1 Time Series)
+        $unifiedChartData = $this->buildUnifiedChart(
+            $period,
+            $today,
+            $now,
+            $startDate,
+            $endDate,
+            $includeFinance
+        );
+
+        // 4. Distribusi Status Servis Keseluruhan
         $serviceChartData = DB::table('service_orders')
             ->select('status', DB::raw('count(*) as count'))
             ->whereNull('deleted_at')
@@ -86,121 +124,151 @@ class DashboardService
                 'income' => $includeFinance ? $incomeSelected : null,
                 'expense' => $includeFinance ? $expenseSelected : null,
                 'profit' => $includeFinance ? $profitSelected : null,
+                'pos_sales' => $includeFinance ? $posSalesSelected : null,
+                'service_revenue' => $includeFinance ? $serviceRevenueSelected : null,
                 'active_services' => $activeServicesCount,
+                'service_in' => $serviceInPeriod,
+                'service_done' => $serviceDonePeriod,
+                'pos_count' => $posCountPeriod,
             ],
             'chart_data' => [
-                'finance' => $financeChartData,
+                'finance' => $unifiedChartData,
                 'services' => $serviceChartData,
             ],
         ];
     }
 
     /**
-     * Susun array data grafik arus kas sesuai periode.
+     * Susun array grafik terpadu (Pemasukan, Pengeluaran, Penjualan POS, Pendapatan Servis,
+     * Laba, Servisan Masuk, Servisan Selesai, dan Transaksi POS) sesuai periode waktu.
      */
-    protected function buildFinanceChart(
+    protected function buildUnifiedChart(
         string $period,
         Carbon $today,
         Carbon $now,
         Carbon $startDate,
-        Carbon $endDate
+        Carbon $endDate,
+        bool $includeFinance
     ): array {
-        $financeChartData = [];
+        $groupExprTx = match ($period) {
+            'today' => 'HOUR(transaction_date)',
+            'year' => 'MONTH(transaction_date)',
+            default => 'DATE(transaction_date)',
+        };
 
-        if ($period === 'today') {
-            $rawHourly = DB::table('transactions')
-                ->select(
-                    DB::raw('HOUR(transaction_date) as hour'),
-                    DB::raw("SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) as income"),
-                    DB::raw("SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expense")
-                )
-                ->whereDate('transaction_date', $today)
-                ->groupBy(DB::raw('HOUR(transaction_date)'))
-                ->get()
-                ->keyBy('hour');
+        $groupExprCreated = match ($period) {
+            'today' => 'HOUR(created_at)',
+            'year' => 'MONTH(created_at)',
+            default => 'DATE(created_at)',
+        };
 
-            for ($h = 8; $h <= 21; $h++) {
-                $row = $rawHourly->get($h);
-                $hourLabel = sprintf('%02d:00', $h);
-                $financeChartData[] = [
-                    'label' => $hourLabel,
-                    'date' => $hourLabel,
-                    'income' => (float) ($row->income ?? 0),
-                    'expense' => (float) ($row->expense ?? 0),
-                ];
-            }
-        } elseif ($period === 'week') {
-            $rawDaily = DB::table('transactions')
+        $groupExprUpdated = match ($period) {
+            'today' => 'HOUR(updated_at)',
+            'year' => 'MONTH(updated_at)',
+            default => 'DATE(updated_at)',
+        };
+
+        // Query 1: Transaksi Keuangan (Grouped)
+        $txRows = collect();
+        if ($includeFinance) {
+            $txRows = DB::table('transactions')
                 ->select(
-                    DB::raw('DATE(transaction_date) as date'),
+                    DB::raw("{$groupExprTx} as bucket"),
                     DB::raw("SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) as income"),
-                    DB::raw("SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expense")
+                    DB::raw("SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expense"),
+                    DB::raw("SUM(CASE WHEN type = 'income' AND category = 'penjualan_kasir' THEN amount ELSE 0 END) as pos_sales"),
+                    DB::raw("SUM(CASE WHEN type = 'income' AND category IN ('dp_servis', 'pelunasan_servis', 'biaya_pengecekan') THEN amount ELSE 0 END) as service_revenue")
                 )
                 ->whereBetween('transaction_date', [$startDate, $endDate])
-                ->groupBy('date')
+                ->groupBy(DB::raw($groupExprTx))
                 ->get()
-                ->keyBy('date');
+                ->keyBy('bucket');
+        }
 
+        // Query 2: Servisan Masuk (Grouped)
+        $serviceInRows = DB::table('service_orders')
+            ->select(
+                DB::raw("{$groupExprCreated} as bucket"),
+                DB::raw('COUNT(*) as total')
+            )
+            ->whereNull('deleted_at')
+            ->whereBetween('created_at', [$startDate, $endDate])
+            ->groupBy(DB::raw($groupExprCreated))
+            ->get()
+            ->keyBy('bucket');
+
+        // Query 3: Servisan Selesai / Diambil (Grouped)
+        $serviceDoneRows = DB::table('service_orders')
+            ->select(
+                DB::raw("{$groupExprUpdated} as bucket"),
+                DB::raw('COUNT(*) as total')
+            )
+            ->whereNull('deleted_at')
+            ->whereIn('status', ['completed', 'taken'])
+            ->whereBetween('updated_at', [$startDate, $endDate])
+            ->groupBy(DB::raw($groupExprUpdated))
+            ->get()
+            ->keyBy('bucket');
+
+        // Query 4: Jumlah Transaksi POS (Grouped)
+        $posCountRows = DB::table('pos_transactions')
+            ->select(
+                DB::raw("{$groupExprCreated} as bucket"),
+                DB::raw('COUNT(*) as total')
+            )
+            ->whereBetween('created_at', [$startDate, $endDate])
+            ->groupBy(DB::raw($groupExprCreated))
+            ->get()
+            ->keyBy('bucket');
+
+        // Susun titik waktu sesuai periode
+        $buckets = [];
+        if ($period === 'today') {
+            for ($h = 8; $h <= 21; $h++) {
+                $hourLabel = sprintf('%02d:00', $h);
+                $buckets[] = ['key' => $h, 'label' => $hourLabel, 'date' => $hourLabel];
+            }
+        } elseif ($period === 'week') {
             for ($i = 6; $i >= 0; $i--) {
                 $dateObj = $today->copy()->subDays($i);
                 $dateStr = $dateObj->toDateString();
-                $row = $rawDaily->get($dateStr);
-                $financeChartData[] = [
-                    'label' => $dateObj->translatedFormat('D, d M'),
-                    'date' => $dateStr,
-                    'income' => (float) ($row->income ?? 0),
-                    'expense' => (float) ($row->expense ?? 0),
-                ];
+                $buckets[] = ['key' => $dateStr, 'label' => $dateObj->translatedFormat('D, d M'), 'date' => $dateStr];
             }
         } elseif ($period === 'month') {
-            $rawMonthlyDays = DB::table('transactions')
-                ->select(
-                    DB::raw('DATE(transaction_date) as date'),
-                    DB::raw("SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) as income"),
-                    DB::raw("SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expense")
-                )
-                ->whereBetween('transaction_date', [$startDate, $endDate])
-                ->groupBy('date')
-                ->get()
-                ->keyBy('date');
-
             $daysInMonth = $now->daysInMonth;
             for ($d = 1; $d <= $daysInMonth; $d++) {
                 $dateObj = Carbon::create($now->year, $now->month, $d);
                 $dateStr = $dateObj->toDateString();
-                $row = $rawMonthlyDays->get($dateStr);
-                $financeChartData[] = [
-                    'label' => (string) $d,
-                    'date' => $dateStr,
-                    'income' => (float) ($row->income ?? 0),
-                    'expense' => (float) ($row->expense ?? 0),
-                ];
+                $buckets[] = ['key' => $dateStr, 'label' => (string) $d, 'date' => $dateStr];
             }
         } elseif ($period === 'year') {
-            $rawYearly = DB::table('transactions')
-                ->select(
-                    DB::raw('MONTH(transaction_date) as month'),
-                    DB::raw("SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) as income"),
-                    DB::raw("SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expense")
-                )
-                ->whereBetween('transaction_date', [$startDate, $endDate])
-                ->groupBy(DB::raw('MONTH(transaction_date)'))
-                ->get()
-                ->keyBy('month');
-
             for ($m = 1; $m <= 12; $m++) {
                 $monthObj = Carbon::create($now->year, $m, 1);
-                $row = $rawYearly->get($m);
-                $financeChartData[] = [
-                    'label' => $monthObj->translatedFormat('M'),
-                    'date' => $monthObj->format('Y-m'),
-                    'income' => (float) ($row->income ?? 0),
-                    'expense' => (float) ($row->expense ?? 0),
-                ];
+                $buckets[] = ['key' => $m, 'label' => $monthObj->translatedFormat('M'), 'date' => $monthObj->format('Y-m')];
             }
         }
 
-        return $financeChartData;
+        $chartData = [];
+        foreach ($buckets as $b) {
+            $key = $b['key'];
+            $tx = $txRows->get($key);
+            $income = (float) ($tx->income ?? 0);
+            $expense = (float) ($tx->expense ?? 0);
+
+            $chartData[] = [
+                'label' => $b['label'],
+                'date' => $b['date'],
+                'income' => $income,
+                'expense' => $expense,
+                'profit' => $income - $expense,
+                'pos_sales' => (float) ($tx->pos_sales ?? 0),
+                'service_revenue' => (float) ($tx->service_revenue ?? 0),
+                'service_in' => (int) ($serviceInRows->get($key)->total ?? 0),
+                'service_done' => (int) ($serviceDoneRows->get($key)->total ?? 0),
+                'pos_count' => (int) ($posCountRows->get($key)->total ?? 0),
+            ];
+        }
+
+        return $chartData;
     }
 }
-

@@ -1,8 +1,8 @@
 import * as React from "react";
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { Bar, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
-import { TrendingUp, Calendar } from "lucide-react";
+import { BarChart3, SlidersHorizontal, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface FinanceChartItem {
@@ -10,141 +10,332 @@ export interface FinanceChartItem {
     date: string;
     income: number;
     expense: number;
+    profit?: number;
+    pos_sales?: number;
+    service_revenue?: number;
+    service_in?: number;
+    service_done?: number;
+    pos_count?: number;
 }
 
 export type FinancePeriod = 'today' | 'week' | 'month' | 'year';
+
+type MetricKey =
+    | 'income'
+    | 'expense'
+    | 'service_revenue'
+    | 'pos_sales'
+    | 'profit'
+    | 'service_in'
+    | 'service_done'
+    | 'pos_count';
+
+type PresetKey = 'summary' | 'finance' | 'operational' | 'all' | 'custom';
+
+interface MetricDefinition {
+    key: MetricKey;
+    label: string;
+    shortLabel: string;
+    color: string;
+    axis: 'money' | 'count';
+    kind: 'bar' | 'line';
+    unit?: string;
+}
+
+const METRICS: MetricDefinition[] = [
+    { key: 'income', label: 'Total Pemasukan', shortLabel: 'Pemasukan', color: '#10b981', axis: 'money', kind: 'bar' },
+    { key: 'expense', label: 'Total Pengeluaran', shortLabel: 'Pengeluaran', color: '#f43f5e', axis: 'money', kind: 'bar' },
+    { key: 'service_revenue', label: 'Pendapatan Servis', shortLabel: 'Omset Servis', color: '#0ea5e9', axis: 'money', kind: 'bar' },
+    { key: 'pos_sales', label: 'Penjualan POS', shortLabel: 'Penjualan POS', color: '#8b5cf6', axis: 'money', kind: 'bar' },
+    { key: 'profit', label: 'Laba Bersih', shortLabel: 'Laba Bersih', color: '#4f46e5', axis: 'money', kind: 'line' },
+    { key: 'service_in', label: 'Servisan Masuk', shortLabel: 'Servis Masuk', color: '#2563eb', axis: 'count', kind: 'line', unit: 'Unit' },
+    { key: 'service_done', label: 'Servisan Selesai', shortLabel: 'Servis Selesai', color: '#f59e0b', axis: 'count', kind: 'line', unit: 'Unit' },
+    { key: 'pos_count', label: 'Transaksi POS', shortLabel: 'Trx POS', color: '#ec4899', axis: 'count', kind: 'line', unit: 'Trx' },
+];
+
+const METRIC_MAP = Object.fromEntries(METRICS.map((m) => [m.key, m])) as Record<MetricKey, MetricDefinition>;
+
+const PRESETS: Array<{ key: Exclude<PresetKey, 'custom'>; label: string; metrics: MetricKey[] }> = [
+    { key: 'summary', label: 'Ringkasan', metrics: ['income', 'expense', 'service_in'] },
+    { key: 'finance', label: 'Keuangan', metrics: ['income', 'expense', 'service_revenue', 'pos_sales', 'profit'] },
+    { key: 'operational', label: 'Operasional', metrics: ['service_in', 'service_done', 'pos_count'] },
+    { key: 'all', label: 'Semua', metrics: ['income', 'expense', 'pos_sales', 'service_in', 'service_done', 'pos_count'] },
+];
+
+const chartConfig = Object.fromEntries(
+    METRICS.map((m) => [m.key, { label: m.label, color: m.color }])
+);
 
 interface FinanceTrendChartProps {
     data?: FinanceChartItem[];
     period: FinancePeriod;
     periodLabel: string;
-    onPeriodChange: (period: FinancePeriod) => void;
+    onPeriodChange?: (period: FinancePeriod) => void;
 }
-
-const chartConfig = {
-    income: {
-        label: "Pemasukan",
-        color: "#10b981", // emerald-500
-    },
-    expense: {
-        label: "Pengeluaran",
-        color: "#f43f5e", // rose-500
-    },
-};
-
-const periodOptions: Array<{ value: FinancePeriod; label: string }> = [
-    { value: 'today', label: 'Hari Ini' },
-    { value: 'week', label: 'Minggu Ini' },
-    { value: 'month', label: 'Bulan Ini' },
-    { value: 'year', label: 'Tahun Ini' },
-];
 
 export function FinanceTrendChart({
     data = [],
-    period,
     periodLabel,
-    onPeriodChange
 }: FinanceTrendChartProps) {
-    const formatCurrency = (val: number) => {
-        return new Intl.NumberFormat('id-ID', {
-            style: 'currency',
-            currency: 'IDR',
-            maximumFractionDigits: 0
-        }).format(val);
+    const [activePreset, setActivePreset] = React.useState<PresetKey>('summary');
+    const [activeMetrics, setActiveMetrics] = React.useState<MetricKey[]>([
+        'income',
+        'expense',
+        'service_in',
+    ]);
+
+    const handleSelectPreset = (presetKey: Exclude<PresetKey, 'custom'>) => {
+        const preset = PRESETS.find((p) => p.key === presetKey);
+        if (!preset) return;
+        setActivePreset(presetKey);
+        setActiveMetrics(preset.metrics);
     };
 
+    const toggleMetric = (key: MetricKey) => {
+        setActivePreset('custom');
+        setActiveMetrics((prev) => {
+            if (prev.includes(key)) {
+                // Pastikan minimal 1 metrik tetap aktif agar grafik tidak kosong
+                if (prev.length === 1) return prev;
+                return prev.filter((item) => item !== key);
+            }
+            return [...prev, key];
+        });
+    };
+
+    const hasMoneySeries = activeMetrics.some((k) => METRIC_MAP[k].axis === 'money');
+    const hasCountSeries = activeMetrics.some((k) => METRIC_MAP[k].axis === 'count');
+
+    const formatCurrency = (val: number) =>
+        new Intl.NumberFormat('id-ID', {
+            style: 'currency',
+            currency: 'IDR',
+            maximumFractionDigits: 0,
+        }).format(val);
+
+    const formatCompactCurrency = (value: number) => {
+        const abs = Math.abs(value);
+        const sign = value < 0 ? '-' : '';
+        if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(1)}jt`;
+        if (abs >= 1_000) return `${sign}${(abs / 1_000).toFixed(0)}rb`;
+        return `${value}`;
+    };
+
+    // Hitung ringkasan total untuk tiap metrik yang sedang aktif
+    const activeTotals = React.useMemo(() => {
+        return activeMetrics.map((key) => {
+            const def = METRIC_MAP[key];
+            const total = data.reduce((sum, row) => sum + Number(row[key] ?? 0), 0);
+            return { ...def, total };
+        });
+    }, [activeMetrics, data]);
+
     return (
-        <Card className="flex flex-col shadow-sm">
-            <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between pb-4">
-                <div>
-                    <CardTitle className="text-base font-semibold flex items-center gap-2 text-slate-900 dark:text-slate-100">
-                        <TrendingUp className="w-5 h-5 text-emerald-500" />
-                        Tren Arus Kas Toko
-                    </CardTitle>
-                    <CardDescription className="text-xs text-muted-foreground mt-0.5">
-                        Perbandingan Pemasukan vs Pengeluaran &bull; <span className="font-medium text-slate-700 dark:text-slate-300">{periodLabel}</span>
-                    </CardDescription>
+        <Card className="flex flex-col shadow-sm border-slate-200/80 dark:border-slate-800">
+            <CardHeader className="flex flex-col gap-4 pb-3 border-b border-border/60">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
+                            <BarChart3 className="w-5 h-5 text-primary" />
+                            Grafik Terpadu Keuangan & Operasional
+                        </CardTitle>
+                        <CardDescription className="text-xs text-muted-foreground mt-0.5">
+                            Pantau pemasukan, pengeluaran, penjualan POS, dan trafik servis dalam satu grafik &bull;{' '}
+                            <span className="font-semibold text-foreground">{periodLabel}</span>
+                        </CardDescription>
+                    </div>
+
+                    {/* Preset Mode Grafik */}
+                    <div className="flex items-center gap-1 bg-muted/70 p-1 rounded-xl border border-border/70 self-start sm:self-auto">
+                        {PRESETS.map((preset) => {
+                            const isSelected = activePreset === preset.key;
+                            return (
+                                <button
+                                    key={preset.key}
+                                    type="button"
+                                    onClick={() => handleSelectPreset(preset.key)}
+                                    className={cn(
+                                        "px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer",
+                                        isSelected
+                                            ? "bg-background text-foreground shadow-xs font-semibold"
+                                            : "text-muted-foreground hover:text-foreground"
+                                    )}
+                                >
+                                    {preset.label}
+                                </button>
+                            );
+                        })}
+                    </div>
                 </div>
 
-                {/* Filter Periode Cepat */}
-                <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-lg self-start sm:self-auto border border-slate-200/60 dark:border-slate-700/60">
-                    <Calendar className="w-3.5 h-3.5 ml-1.5 text-slate-400" />
-                    {periodOptions.map((opt) => {
-                        const isActive = period === opt.value;
+                {/* Filter Metrik Interaktif (Multi-Toggle Chip) */}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground mr-1">
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        Filter Grafik:
+                    </span>
+                    {METRICS.map((metric) => {
+                        const isOn = activeMetrics.includes(metric.key);
                         return (
                             <button
-                                key={opt.value}
+                                key={metric.key}
                                 type="button"
-                                onClick={() => onPeriodChange(opt.value)}
+                                onClick={() => toggleMetric(metric.key)}
                                 className={cn(
-                                    "px-2.5 py-1 text-xs font-medium rounded-md transition-all cursor-pointer",
-                                    isActive
-                                        ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs font-semibold"
-                                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
+                                    "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-all cursor-pointer",
+                                    isOn
+                                        ? "bg-background text-foreground shadow-2xs"
+                                        : "bg-muted/30 text-muted-foreground border-transparent opacity-60 hover:opacity-100 hover:border-border"
                                 )}
+                                style={isOn ? { borderColor: metric.color } : undefined}
                             >
-                                {opt.label}
+                                <span
+                                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: metric.color }}
+                                />
+                                <span>{metric.shortLabel}</span>
+                                {isOn && <Check className="w-3 h-3 opacity-70" />}
                             </button>
                         );
                     })}
                 </div>
             </CardHeader>
 
-            <CardContent className="flex-1 pb-4">
-                <ChartContainer config={chartConfig} className="min-h-[260px] w-full">
-                    <BarChart accessibilityLayer data={data} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
-                        <CartesianGrid vertical={false} strokeDasharray="3 3" className="stroke-slate-200 dark:stroke-slate-800" />
+            <CardContent className="pt-5 pb-4 space-y-4">
+                <ChartContainer config={chartConfig} className="h-[320px] w-full">
+                    <ComposedChart
+                        accessibilityLayer
+                        data={data}
+                        margin={{
+                            top: 10,
+                            right: hasCountSeries ? 10 : 12,
+                            left: hasMoneySeries ? -6 : 6,
+                            bottom: 0,
+                        }}
+                    >
+                        <CartesianGrid
+                            vertical={false}
+                            strokeDasharray="3 3"
+                            className="stroke-slate-200 dark:stroke-slate-800"
+                        />
                         <XAxis
                             dataKey="label"
                             tickLine={false}
                             tickMargin={10}
                             axisLine={false}
-                            className="text-[11px] text-muted-foreground"
+                            className="text-xs text-muted-foreground"
                         />
-                        <YAxis
-                            tickLine={false}
-                            axisLine={false}
-                            tickMargin={5}
-                            tickFormatter={(value) => {
-                                if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}jt`;
-                                if (value >= 1_000) return `${(value / 1_000).toFixed(0)}rb`;
-                                return `${value}`;
-                            }}
-                            className="text-[11px] text-muted-foreground"
-                        />
+
+                        {hasMoneySeries && (
+                            <YAxis
+                                yAxisId="money"
+                                orientation="left"
+                                tickLine={false}
+                                axisLine={false}
+                                tickMargin={6}
+                                tickFormatter={formatCompactCurrency}
+                                className="text-xs text-muted-foreground"
+                            />
+                        )}
+
+                        {hasCountSeries && (
+                            <YAxis
+                                yAxisId="count"
+                                orientation={hasMoneySeries ? "right" : "left"}
+                                allowDecimals={false}
+                                tickLine={false}
+                                axisLine={false}
+                                tickMargin={6}
+                                tickFormatter={(v) => `${v}`}
+                                className="text-xs text-muted-foreground"
+                            />
+                        )}
+
                         <ChartTooltip
                             content={
                                 <ChartTooltipContent
-                                    formatter={(value, name) => (
-                                        <div className="flex min-w-[130px] items-center text-xs text-muted-foreground">
-                                            <span className={cn(
-                                                "w-2 h-2 rounded-full mr-2",
-                                                name === "income" ? "bg-emerald-500" : "bg-rose-500"
-                                            )} />
-                                            <span>{name === "income" ? "Pemasukan" : "Pengeluaran"}</span>
-                                            <div className="ml-auto flex items-baseline gap-0.5 font-mono font-medium tabular-nums text-foreground">
-                                                {formatCurrency(Number(value))}
+                                    formatter={(value, name) => {
+                                        const def = METRIC_MAP[name as MetricKey];
+                                        if (!def) return null;
+                                        const numericVal = Number(value ?? 0);
+                                        const formatted =
+                                            def.axis === 'money'
+                                                ? formatCurrency(numericVal)
+                                                : `${numericVal} ${def.unit ?? ''}`.trim();
+
+                                        return (
+                                            <div className="flex min-w-[175px] items-center justify-between gap-3 text-xs">
+                                                <div className="flex items-center gap-2 text-muted-foreground">
+                                                    <span
+                                                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                                                        style={{ backgroundColor: def.color }}
+                                                    />
+                                                    <span>{def.label}</span>
+                                                </div>
+                                                <span className="font-mono font-semibold tabular-nums text-foreground">
+                                                    {formatted}
+                                                </span>
                                             </div>
-                                        </div>
-                                    )}
+                                        );
+                                    }}
                                 />
                             }
                         />
-                        <Bar dataKey="income" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={36} />
-                        <Bar dataKey="expense" fill="#f43f5e" radius={[4, 4, 0, 0]} maxBarSize={36} />
-                    </BarChart>
+
+                        {/* Render Bars terlebih dahulu agar garis berada di atas bar */}
+                        {METRICS.filter((m) => m.kind === 'bar' && activeMetrics.includes(m.key)).map((m) => (
+                            <Bar
+                                key={m.key}
+                                yAxisId={m.axis}
+                                dataKey={m.key}
+                                fill={m.color}
+                                radius={[4, 4, 0, 0]}
+                                maxBarSize={28}
+                            />
+                        ))}
+
+                        {/* Render Lines (Laba Bersih, Servisan Masuk, Servisan Selesai, Transaksi POS) */}
+                        {METRICS.filter((m) => m.kind === 'line' && activeMetrics.includes(m.key)).map((m) => (
+                            <Line
+                                key={m.key}
+                                yAxisId={m.axis}
+                                type="monotone"
+                                dataKey={m.key}
+                                stroke={m.color}
+                                strokeWidth={2.5}
+                                dot={{ r: 3.5, fill: m.color, strokeWidth: 0 }}
+                                activeDot={{ r: 5.5 }}
+                            />
+                        ))}
+                    </ComposedChart>
                 </ChartContainer>
 
-                {/* Legend Keterangan */}
-                <div className="flex items-center justify-center gap-6 mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
-                    <div className="flex items-center gap-2">
-                        <span className="w-3 h-3 rounded-xs bg-emerald-500" />
-                        <span className="text-muted-foreground font-medium">Pemasukan Kas</span>
+                {/* Ringkasan Total Metrik Aktif */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border/60">
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+                        {activeTotals.map((item) => (
+                            <div key={item.key} className="flex items-center gap-2">
+                                <span
+                                    className={cn(
+                                        "shrink-0",
+                                        item.kind === 'bar' ? "w-3 h-3 rounded-xs" : "w-3.5 h-0.5 rounded-full"
+                                    )}
+                                    style={{ backgroundColor: item.color }}
+                                />
+                                <span className="text-muted-foreground">{item.shortLabel}:</span>
+                                <span className="font-mono font-bold text-foreground">
+                                    {item.axis === 'money'
+                                        ? formatCurrency(item.total)
+                                        : `${item.total} ${item.unit ?? ''}`}
+                                </span>
+                            </div>
+                        ))}
                     </div>
-                    <div className="flex items-center gap-2">
-                        <span className="w-3 h-3 rounded-xs bg-rose-500" />
-                        <span className="text-muted-foreground font-medium">Pengeluaran & Belanja</span>
-                    </div>
+                    {hasMoneySeries && hasCountSeries && (
+                        <span className="text-xs text-muted-foreground">
+                            Kiri: Rupiah (Rp) &bull; Kanan: Jumlah Unit/Trx
+                        </span>
+                    )}
                 </div>
             </CardContent>
         </Card>

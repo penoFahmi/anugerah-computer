@@ -4,6 +4,40 @@ Dokumen ini mencatat setiap perubahan, perbaikan bug, penyesuaian logika bisnis,
 
 ---
 
+### [2026-12-04] - Penerapan Standarisasi UI/UX Global: Pagination (`10/25/50/100/Semua`) & Rule of 2 + More Options (`⋯`)
+- **Kategori**: Standarisasi UI/UX & Konsistensi Komponen Web
+- **Perubahan yang Dilakukan**:
+  1. **Standar Paginasi Backend Terpusat (`app/Http/Controllers/Controller.php`)**:
+     - Menambahkan helper `resolvePerPage()` & `resolvePerPageParam()` dengan default seragam **`10` baris**, opsi `10`, `25`, `50`, `100`, dan `all` (batas pengaman `1.000` baris).
+     - Diterapkan ke seluruh 12 controller web (`ServiceOrder`, `Warranty`, `Pegawai`, `Trash`, `Customer`, `Product`, `SparePart`, `Procurement`, `TradeIn`, `OnlineBooking`, `Cashflow`, `Log`).
+  2. **Komponen Global `Pagination` (`resources/js/components/ui/pagination.tsx`)**:
+     - Tetap menampilkan footer ringkasan *"Menampilkan X - Y dari Z data"* + dropdown pemilih **`10 / 25 / 50 / 100 / Semua`** otomatis membaca & menjaga parameter URL aktif.
+     - Memasang `<Pagination />` di `CashflowTable`, `TradeInTable`, `OnlineBookingTable` (sebelumnya hilang!), mengganti pagination duplikat di `WarrantyTable`, dan menghapus dropdown `per_page` duplikat dari 6 filter bar atas (`ServiceFilters`, `PegawaiList`, `TrashFilters`, `CustomerFilters`, `WarrantiesIndex`, `LogList`).
+  3. **Penerapan *Rule of 2 + More Options (`⋯`)* & Konsistensi Tombol**:
+     - **`PegawaiTable`**: Dirapikan dari 4 tombol berjejer menjadi 1 tombol utama (`Edit Data`) + dropdown `⋯` (`Reset Password`, `Nonaktifkan/Aktifkan Akun`, `Hapus Akun`).
+     - **`WarrantyTable`**: Dirapikan menjadi 1 tombol utama (`Klaim Garansi`) + dropdown `⋯` (`Lacak Nota Servis`, `Hanguskan (Void)`) serta mengeliminasi font mikroskopis `9px`/`10px`.
+     - **`TrashTable`**: Diseragamkan ke gaya icon button (`h-8 w-8`) + tooltip (Hijau `Pulihkan`, Merah `Hapus Permanen`).
+     - **`TestimonialIndex`**: Menambahkan `AppLayout` yang hilang, flash toast handler, dropdown `⋯` untuk hapus, dan mengganti `window.confirm` browser dengan `AlertDialog`.
+- **Dampak**: Seluruh tabel web kini tampil seragam, rapi, bebas salah klik aksi destruktif, dan mendukung pengaturan jumlah baris yang konsisten dari satu tempat.
+
+---
+
+### [2026-12-04] - Penetapan Standarisasi UI/UX, Jumlah Baris Tabel (`per_page`) & Aturan Tombol Aksi Web
+- **Kategori**: Standarisasi UI/UX & Konsistensi Komponen Web
+- **Temuan Audit Inkonstistensi**:
+  1. Default baris tabel berbeda-beda antar modul (`5` di Pegawai & Sampah, `10` di Servis/Garansi/Inventaris, `15` di Cashflow/Logs), sebagian modul belum punya selector `per_page`, dan opsi `all` berisiko membebani performa.
+  2. Pola tombol aksi baris tabel tidak seragam (di `PegawaiTable` 4 ikon berjejer langsung tanpa dropdown, di `TrashTable` mencampur tombol teks & ikon merah, sedangkan `ServiceTable` sudah memakai pola 2 ikon + `MoreHorizontal`).
+  3. Header halaman dan padding antar modul masih bervariasi.
+- **Standar yang Ditetapkan ([`docs/STANDAR_UI_UX.md`](./STANDAR_UI_UX.md))**:
+  1. **Pagination & Baris**: Default seragam **`10` baris** (opsi `10`, `25`, `50`, `100`, batas aman max `100` tanpa `all`), dengan pemilih baris terintegrasi di footer `Pagination`.
+  2. **Rule of 2 + More Options (`⋯`)**:
+     - Total aksi $\le 2$ → tampilkan langsung semua tombol ikon + tooltip.
+     - Total aksi $\ge 3$ → tampilkan maksimal **2 tombol aksi paling sering dipakai**, sisanya + aksi destruktif (`Hapus`, `Void`, `Reset Password`, `Nonaktifkan`) masuk ke dropdown `MoreHorizontal` (`⋯`).
+  3. **Standar Gaya Tombol, Semantik Warna, Tipografi (min `text-xs`), dan Ukuran Modal**.
+- **Dampak**: Seluruh pengembangan dan perapihan modul web kini memiliki pedoman tunggal yang konsisten dan profesional.
+
+---
+
 ### [2026-12-01] - Implementasi Backend REST API v1 Fase 1 (`/api/v1`) & Postman Collection Siap Uji
 - **Kategori**: Backend Mobile API (Flutter), Keamanan Sanctum/RBAC & Pengujian Postman
 - **Perubahan yang Dilakukan**:

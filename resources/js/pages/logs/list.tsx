@@ -20,7 +20,6 @@ export default function LogList({ logs, filters, intentStats = [], sourceStats =
         intent: filters.intent ?? 'all',
         status: filters.status ?? 'all',
         direction: filters.direction ?? 'all',
-        per_page: filters.per_page ?? '15'
     });
 
     // Label Maps untuk Chart
@@ -57,7 +56,10 @@ export default function LogList({ logs, filters, intentStats = [], sourceStats =
         if (newFilters.intent && newFilters.intent !== 'all') query.intent = newFilters.intent;
         if (newFilters.status && newFilters.status !== 'all') query.status = newFilters.status;
         if (newFilters.direction && newFilters.direction !== 'all') query.direction = newFilters.direction;
-        if (newFilters.per_page && newFilters.per_page !== '15') query.per_page = newFilters.per_page;
+        if (typeof window !== 'undefined') {
+            const perPage = new URLSearchParams(window.location.search).get('per_page');
+            if (perPage && perPage !== '10') query.per_page = perPage;
+        }
 
         router.get('/logs', query, { preserveState: true, replace: true });
     };
@@ -73,12 +75,12 @@ export default function LogList({ logs, filters, intentStats = [], sourceStats =
     };
 
     const resetFilters = () => {
-        const defaultFilters = { search: '', intent: 'all', status: 'all', direction: 'all', per_page: '15' };
+        const defaultFilters = { search: '', intent: 'all', status: 'all', direction: 'all' };
         setFilterState(defaultFilters);
-        applyFilters(defaultFilters);
+        router.get('/logs', {}, { preserveState: true, replace: true });
     };
 
-    const isFiltered = filterState.search || filterState.intent !== 'all' || filterState.status !== 'all' || filterState.direction !== 'all' || filterState.per_page !== '15';
+    const isFiltered = Boolean(filterState.search || filterState.intent !== 'all' || filterState.status !== 'all' || filterState.direction !== 'all');
 
     return (
         <>
@@ -278,18 +280,6 @@ export default function LogList({ logs, filters, intentStats = [], sourceStats =
                             <SelectItem value="batal">Batal Servis</SelectItem>
                             <SelectItem value="setuju">Setuju Servis</SelectItem>
                             <SelectItem value="lainnya">Lainnya</SelectItem>
-                        </SelectContent>
-                    </Select>
-
-                    <Select value={filterState.per_page} onValueChange={(val) => handleFilterChange('per_page', val)}>
-                        <SelectTrigger className="w-full sm:w-[120px] bg-background border-input focus:ring-slate-300">
-                            <SelectValue placeholder="Per Baris" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="15">15 Baris</SelectItem>
-                            <SelectItem value="50">50 Baris</SelectItem>
-                            <SelectItem value="100">100 Baris</SelectItem>
-                            <SelectItem value="all">Semua Data</SelectItem>
                         </SelectContent>
                     </Select>
 

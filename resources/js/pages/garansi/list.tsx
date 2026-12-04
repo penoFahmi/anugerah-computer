@@ -22,7 +22,6 @@ export default function WarrantiesIndex({ warranties, filters }: WarrantyIndexPr
     const [filterState, setFilterState] = useState({
         search: filters.search ?? '',
         status: filters.status ?? 'all',
-        per_page: filters.per_page?.toString() ?? '10',
     });
 
     useEffect(() => {
@@ -44,7 +43,10 @@ export default function WarrantiesIndex({ warranties, filters }: WarrantyIndexPr
         const query: Record<string, string> = {};
         if (newFilters.search) query.search = newFilters.search;
         if (newFilters.status !== 'all') query.status = newFilters.status;
-        if (newFilters.per_page !== '10') query.per_page = newFilters.per_page;
+        if (typeof window !== 'undefined') {
+            const perPage = new URLSearchParams(window.location.search).get('per_page');
+            if (perPage && perPage !== '10') query.per_page = perPage;
+        }
 
         router.get('/garansi', query, { preserveState: true, preserveScroll: true, replace: true });
     };
@@ -56,7 +58,7 @@ export default function WarrantiesIndex({ warranties, filters }: WarrantyIndexPr
     };
 
     const resetFilters = () => {
-        setFilterState({ search: '', status: 'all', per_page: '10' });
+        setFilterState({ search: '', status: 'all' });
         router.get('/garansi', {}, { preserveState: true, replace: true });
     };
 
@@ -79,7 +81,7 @@ export default function WarrantiesIndex({ warranties, filters }: WarrantyIndexPr
                 </div>
 
                 <div className="flex flex-col items-center gap-3 sm:flex-row">
-                    <div className="relative w-full sm:w-64">
+                    <div className="relative w-full sm:w-72">
                         <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
                         <Input
                             placeholder="Cari Kode, Nota, WA..."
@@ -91,18 +93,6 @@ export default function WarrantiesIndex({ warranties, filters }: WarrantyIndexPr
                             }}
                         />
                     </div>
-                    
-                    <Select value={filterState.per_page} onValueChange={(val) => handleFilterChange('per_page', val)}>
-                        <SelectTrigger className="w-full sm:w-[120px] bg-background">
-                            <SelectValue placeholder="Baris" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="10">10 Baris</SelectItem>
-                            <SelectItem value="20">20 Baris</SelectItem>
-                            <SelectItem value="50">50 Baris</SelectItem>
-                            <SelectItem value="all">Semua</SelectItem>
-                        </SelectContent>
-                    </Select>
 
                     <Select value={filterState.status} onValueChange={(val) => handleFilterChange('status', val)}>
                         <SelectTrigger className="w-full sm:w-[160px] bg-background">
@@ -117,7 +107,7 @@ export default function WarrantiesIndex({ warranties, filters }: WarrantyIndexPr
                         </SelectContent>
                     </Select>
 
-                    {(filterState.search || filterState.status !== 'all' || filterState.per_page !== '10') && (
+                    {(filterState.search || filterState.status !== 'all') && (
                         <Button variant="ghost" size="icon" onClick={resetFilters} title="Reset Filter">
                             <FilterX className="h-4 w-4 text-muted-foreground" />
                         </Button>

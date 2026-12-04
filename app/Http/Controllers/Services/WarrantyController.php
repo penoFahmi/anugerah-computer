@@ -22,7 +22,7 @@ class WarrantyController extends Controller
     public function index(Request $request): Response
     {
         $filters = $request->only(['search', 'status', 'per_page']);
-        $perPage = $filters['per_page'] ?? '10';
+        $perPage = $this->resolvePerPageParam($request);
 
         // OPTIMASI: Eager load dengan withTrashed() agar riwayat garansi tidak error 
         // jika pelanggan atau perangkatnya sudah dimasukkan ke tempat sampah.
@@ -54,7 +54,7 @@ class WarrantyController extends Controller
             }
         }
 
-        $limit = $perPage === 'all' ? 500 : (int) $perPage;
+        $limit = $this->resolvePerPage($request);
         
         $warranties = $query->latest()->paginate($limit)->withQueryString();
 

@@ -39,13 +39,8 @@ class LogController extends Controller
             $query->where('direction', $request->get('direction'));
         }
 
-        $perPage = $request->get('per_page', '15');
-        if ($perPage === 'all') {
-            $totalCount = $query->count();
-            $logs = $query->paginate($totalCount > 0 ? $totalCount : 1)->withQueryString();
-        } else {
-            $logs = $query->paginate((int) $perPage)->withQueryString();
-        }
+        $perPage = $this->resolvePerPageParam($request);
+        $logs = $query->paginate($this->resolvePerPage($request))->withQueryString();
 
         // Data Agregasi untuk Grafik (Berdasarkan filter pencarian saat ini)
         $aggregateQuery = ChatLog::query();
@@ -111,7 +106,13 @@ class LogController extends Controller
 
         return Inertia::render('logs/list', [
             'logs' => $logs,
-            'filters' => $request->only(['search', 'intent', 'status', 'direction', 'per_page']),
+            'filters' => [
+                'search' => $request->input('search', ''),
+                'intent' => $request->input('intent', 'all'),
+                'status' => $request->input('status', 'all'),
+                'direction' => $request->input('direction', 'all'),
+                'per_page' => $perPage,
+            ],
             'intentStats' => $intentStats,
             'sourceStats' => $sourceStats,
             'academicMetrics' => [

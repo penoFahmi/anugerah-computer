@@ -23,8 +23,8 @@ class TrashController extends Controller
     {
         $search = $request->input('search');
         $typeFilter = $request->input('type', 'all');
-        $perPage = $request->input('per_page', '5');
-        $limit = $perPage === 'all' ? 1000 : (int) $perPage;
+        $perPage = $this->resolvePerPageParam($request);
+        $limit = $this->resolvePerPage($request);
 
         $trashItems = collect();
 

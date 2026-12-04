@@ -23,7 +23,6 @@ export default function SparepartList({ spareparts, filters }: SparepartPageProp
         search: filters.search ?? '',
         filter_stock: filters.filter_stock ?? 'all',
         filter_type: filters.filter_type ?? 'all',
-        per_page: filters.per_page ?? '10',
     });
 
     useEffect(() => {
@@ -34,11 +33,14 @@ export default function SparepartList({ spareparts, filters }: SparepartPageProp
 
     const applyFilters = (newFilters: typeof filterState) => {
         const query: Record<string, string> = {};
-        
+
         if (newFilters.search) query.search = newFilters.search;
         if (newFilters.filter_stock !== 'all') query.filter_stock = newFilters.filter_stock;
         if (newFilters.filter_type !== 'all') query.filter_type = newFilters.filter_type;
-        if (newFilters.per_page !== '10') query.per_page = newFilters.per_page;
+        if (typeof window !== 'undefined') {
+            const perPage = new URLSearchParams(window.location.search).get('per_page');
+            if (perPage && perPage !== '10') query.per_page = perPage;
+        }
 
         router.get('/inventory/spareparts', query, { preserveState: true, replace: true });
     };
@@ -54,12 +56,12 @@ export default function SparepartList({ spareparts, filters }: SparepartPageProp
     };
 
     const resetFilters = () => {
-        const defaultFilters = { search: '', filter_stock: 'all', filter_type: 'all', per_page: '10' };
+        const defaultFilters = { search: '', filter_stock: 'all', filter_type: 'all' };
         setFilterState(defaultFilters);
-        applyFilters(defaultFilters);
+        router.get('/inventory/spareparts', {}, { preserveState: true, replace: true });
     };
 
-    const isFiltered = filterState.search || filterState.filter_stock !== 'all' || filterState.filter_type !== 'all' || filterState.per_page !== '10';
+    const isFiltered = Boolean(filterState.search || filterState.filter_stock !== 'all' || filterState.filter_type !== 'all');
 
     return (
         <>
@@ -87,7 +89,7 @@ export default function SparepartList({ spareparts, filters }: SparepartPageProp
                 </div>
 
                 <div className="flex flex-col items-center gap-3 sm:flex-row">
-                    <div className="relative w-full sm:w-64">
+                    <div className="relative w-full sm:w-72">
                         <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
                         <Input
                             placeholder="Cari nama barang atau SKU..."
@@ -99,18 +101,6 @@ export default function SparepartList({ spareparts, filters }: SparepartPageProp
                             }}
                         />
                     </div>
-                    
-                    <Select value={filterState.per_page} onValueChange={(val) => handleFilterChange('per_page', val)}>
-                        <SelectTrigger className="w-full sm:w-[120px]">
-                            <SelectValue placeholder="Baris" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="10">10 Baris</SelectItem>
-                            <SelectItem value="25">25 Baris</SelectItem>
-                            <SelectItem value="50">50 Baris</SelectItem>
-                            <SelectItem value="all">Semua</SelectItem>
-                        </SelectContent>
-                    </Select>
 
                     <Select value={filterState.filter_stock} onValueChange={(val) => handleFilterChange('filter_stock', val)}>
                         <SelectTrigger className="w-full sm:w-[160px]">

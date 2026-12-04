@@ -24,11 +24,14 @@ class OnlineBookingController extends Controller
                 ->orWhere('customer_phone', 'like', "%{$search}%");
         }
 
-        $bookings = $query->paginate(10)->withQueryString();
+        $bookings = $query->paginate($this->resolvePerPage($request))->withQueryString();
 
         return Inertia::render('sales/online-booking/list', [
             'bookings' => $bookings,
-            'filters' => $request->only(['search']),
+            'filters' => [
+                'search' => $request->input('search', ''),
+                'per_page' => $this->resolvePerPageParam($request),
+            ],
         ]);
     }
 }

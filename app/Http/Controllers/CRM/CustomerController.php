@@ -17,9 +17,9 @@ class CustomerController extends Controller
      */
     public function index(Request $request): Response
     {
-        // 1. Keamanan & Performa: Kunci maksimal pagination di angka 100
-        $validatedLimit = (int) $request->input('per_page', 10);
-        $limit = ($validatedLimit > 100 || $validatedLimit < 1) ? 10 : $validatedLimit;
+        // 1. Standar paginasi global (10 / 25 / 50 / 100 / all maks 1000)
+        $perPage = $this->resolvePerPageParam($request);
+        $limit = $this->resolvePerPage($request);
 
         $customers = Customer::query()
             // 2. Performa: Mengambil total servis tanpa memuat seluruh data relasinya
@@ -53,7 +53,7 @@ class CustomerController extends Controller
             'customers' => $customers,
             'filters' => [
                 'search' => $request->input('search', ''),
-                'per_page' => (string) $limit,
+                'per_page' => $perPage,
             ],
         ]);
     }

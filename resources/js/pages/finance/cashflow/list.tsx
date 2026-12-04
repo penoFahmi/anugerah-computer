@@ -23,6 +23,10 @@ export default function CashflowList({ transactions, summary, filters }: Cashflo
     const applyFilters = (value: string) => {
         const query: Record<string, string> = {};
         if (value) query.search = value;
+        if (typeof window !== 'undefined') {
+            const perPage = new URLSearchParams(window.location.search).get('per_page');
+            if (perPage && perPage !== '10') query.per_page = perPage;
+        }
         router.get('/finance/cashflow', query, { preserveState: true, replace: true });
     };
 

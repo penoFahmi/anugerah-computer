@@ -18,8 +18,8 @@ class PegawaiController extends Controller
      */
     public function index(Request $request): Response
     {
-        $perPage = $request->input('per_page', 5);
-        $limit = $perPage === 'all' ? 1000 : (int) $perPage;
+        $perPage = $this->resolvePerPageParam($request);
+        $limit = $this->resolvePerPage($request);
 
         $pegawais = User::with('roles')
             ->when($request->search, function ($query, $search) {
@@ -61,7 +61,7 @@ class PegawaiController extends Controller
                 'search' => $request->search ?? '',
                 'status' => $request->status ?? 'all',
                 'role' => $request->role ?? 'all',
-                'per_page' => $request->per_page ?? '5',
+                'per_page' => $perPage,
             ],
         ]);
     }

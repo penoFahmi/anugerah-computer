@@ -4,6 +4,7 @@ import {
     ShieldAlert,
     ShieldCheck,
     KeyRound,
+    MoreHorizontal,
 } from 'lucide-react';
 import { useState } from 'react';
 import Pagination from '@/components/ui/pagination';
@@ -15,6 +16,13 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
     Table,
     TableBody,
@@ -117,28 +125,7 @@ export function PegawaiTable({ pegawais }: { pegawais: PaginatedPegawai }) {
                                                 <Button
                                                     size="icon"
                                                     variant="ghost"
-                                                    className="h-8 w-8 text-slate-500"
-                                                    onClick={() =>
-                                                        triggerAlert(
-                                                            'reset_password',
-                                                            p,
-                                                        )
-                                                    }
-                                                >
-                                                    <KeyRound className="h-4 w-4" />
-                                                </Button>
-                                            </TooltipTrigger>
-                                            <TooltipContent className="text-xs">
-                                                Reset Password
-                                            </TooltipContent>
-                                        </Tooltip>
-
-                                        <Tooltip>
-                                            <TooltipTrigger asChild>
-                                                <Button
-                                                    size="icon"
-                                                    variant="ghost"
-                                                    className="h-8 w-8 text-blue-600"
+                                                    className="h-8 w-8 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50"
                                                     onClick={() =>
                                                         setEditPegawai(p)
                                                     }
@@ -151,12 +138,32 @@ export function PegawaiTable({ pegawais }: { pegawais: PaginatedPegawai }) {
                                             </TooltipContent>
                                         </Tooltip>
 
-                                        <Tooltip>
-                                            <TooltipTrigger asChild>
+                                        <DropdownMenu>
+                                            <DropdownMenuTrigger asChild>
                                                 <Button
                                                     size="icon"
                                                     variant="ghost"
-                                                    className={`h-8 w-8 ${p.is_active ? 'text-amber-600' : 'text-emerald-600'}`}
+                                                    className="h-8 w-8 text-slate-500"
+                                                >
+                                                    <MoreHorizontal className="h-4 w-4" />
+                                                </Button>
+                                            </DropdownMenuTrigger>
+                                            <DropdownMenuContent
+                                                align="end"
+                                                className="w-48"
+                                            >
+                                                <DropdownMenuItem
+                                                    onClick={() =>
+                                                        triggerAlert(
+                                                            'reset_password',
+                                                            p,
+                                                        )
+                                                    }
+                                                >
+                                                    <KeyRound className="mr-2 h-4 w-4 text-slate-500" />
+                                                    <span>Reset Password</span>
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem
                                                     onClick={() =>
                                                         triggerAlert(
                                                             'toggle_status',
@@ -165,39 +172,36 @@ export function PegawaiTable({ pegawais }: { pegawais: PaginatedPegawai }) {
                                                     }
                                                 >
                                                     {p.is_active ? (
-                                                        <ShieldAlert className="h-4 w-4" />
+                                                        <>
+                                                            <ShieldAlert className="mr-2 h-4 w-4 text-amber-600" />
+                                                            <span>
+                                                                Nonaktifkan Akun
+                                                            </span>
+                                                        </>
                                                     ) : (
-                                                        <ShieldCheck className="h-4 w-4" />
+                                                        <>
+                                                            <ShieldCheck className="mr-2 h-4 w-4 text-emerald-600" />
+                                                            <span>
+                                                                Aktifkan Akun
+                                                            </span>
+                                                        </>
                                                     )}
-                                                </Button>
-                                            </TooltipTrigger>
-                                            <TooltipContent className="text-xs">
-                                                {p.is_active
-                                                    ? 'Nonaktifkan Akun'
-                                                    : 'Aktifkan Akun'}
-                                            </TooltipContent>
-                                        </Tooltip>
-
-                                        <Tooltip>
-                                            <TooltipTrigger asChild>
-                                                <Button
-                                                    size="icon"
-                                                    variant="ghost"
-                                                    className="h-8 w-8 text-destructive"
+                                                </DropdownMenuItem>
+                                                <DropdownMenuSeparator />
+                                                <DropdownMenuItem
                                                     onClick={() =>
                                                         triggerAlert(
                                                             'delete',
                                                             p,
                                                         )
                                                     }
+                                                    className="text-destructive focus:bg-destructive/10 focus:text-destructive"
                                                 >
-                                                    <Trash2 className="h-4 w-4" />
-                                                </Button>
-                                            </TooltipTrigger>
-                                            <TooltipContent className="text-xs">
-                                                Hapus Akun
-                                            </TooltipContent>
-                                        </Tooltip>
+                                                    <Trash2 className="mr-2 h-4 w-4" />
+                                                    <span>Hapus Akun</span>
+                                                </DropdownMenuItem>
+                                            </DropdownMenuContent>
+                                        </DropdownMenu>
                                     </div>
                                 </TableCell>
                             </TableRow>

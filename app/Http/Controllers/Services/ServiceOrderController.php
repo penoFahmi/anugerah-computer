@@ -47,8 +47,8 @@ class ServiceOrderController extends Controller
     public function index(Request $request): Response
     {
         $filters = $request->only(['search', 'status', 'date', 'type', 'per_page']);
-        $perPage = $filters['per_page'] ?? '10';
-        $limit = $perPage === 'all' ? 500 : (int) $perPage;
+        $perPage = $this->resolvePerPageParam($request);
+        $limit = $this->resolvePerPage($request);
 
         $query = ServiceOrder::query()->with([
             'customer' => fn ($q) => $q->withTrashed(),

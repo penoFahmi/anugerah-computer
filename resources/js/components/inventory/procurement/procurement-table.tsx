@@ -124,15 +124,13 @@ export function ProcurementTable({ procurements }: Props) {
                 </TableBody>
             </Table>
 
-            {/* Komponen Pagination persis seperti di PegawaiList */}
-            <div className="border-t border-border">
-                <Pagination
-                    links={procurements.links}
-                    from={procurements.from}
-                    to={procurements.to}
-                    total={procurements.total}
-                />
-            </div>
+            <Pagination
+                links={procurements.links}
+                from={procurements.from}
+                to={procurements.to}
+                total={procurements.total}
+                perPage={procurements.per_page}
+            />
         </>
     );
 }

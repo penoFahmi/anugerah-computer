@@ -30,11 +30,14 @@ class ProcurementController extends Controller
             $query->where('notes', 'like', "%{$search}%");
         }
 
-        $procurements = $query->paginate(10)->withQueryString();
+        $procurements = $query->paginate($this->resolvePerPage($request))->withQueryString();
 
         return Inertia::render('inventory/procurement/list', [
             'procurements' => $procurements,
-            'filters' => $request->only(['search']),
+            'filters' => [
+                'search' => $request->input('search', ''),
+                'per_page' => $this->resolvePerPageParam($request),
+            ],
         ]);
     }
 

@@ -24,7 +24,6 @@ export default function PegawaiList({ pegawais, roles, filters }: PegawaiPagePro
         search: filters.search ?? '',
         status: filters.status ?? 'all',
         role: filters.role ?? 'all',
-        per_page: filters.per_page ?? '5',
     });
 
     // Menangani Flash Message secara global
@@ -42,7 +41,10 @@ export default function PegawaiList({ pegawais, roles, filters }: PegawaiPagePro
         if (newFilters.search) query.search = newFilters.search;
         if (newFilters.status !== 'all') query.status = newFilters.status;
         if (newFilters.role !== 'all') query.role = newFilters.role;
-        if (newFilters.per_page !== '5') query.per_page = newFilters.per_page;
+        if (typeof window !== 'undefined') {
+            const perPage = new URLSearchParams(window.location.search).get('per_page');
+            if (perPage && perPage !== '10') query.per_page = perPage;
+        }
 
         // Asumsi rute bernama 'pegawai.index', sesuaikan dengan routing helper kamu (misal ziggy)
         router.get('/pegawai', query, { preserveState: true, replace: true });
@@ -59,12 +61,12 @@ export default function PegawaiList({ pegawais, roles, filters }: PegawaiPagePro
     };
 
     const resetFilters = () => {
-        const defaultFilters = { search: '', status: 'all', role: 'all', per_page: '5' };
+        const defaultFilters = { search: '', status: 'all', role: 'all' };
         setFilterState(defaultFilters);
-        applyFilters(defaultFilters);
+        router.get('/pegawai', {}, { preserveState: true, replace: true });
     };
 
-    const isFiltered = filterState.search || filterState.status !== 'all' || filterState.role !== 'all' || filterState.per_page !== '5';
+    const isFiltered = Boolean(filterState.search || filterState.status !== 'all' || filterState.role !== 'all');
 
     return (
         <>
@@ -92,7 +94,7 @@ export default function PegawaiList({ pegawais, roles, filters }: PegawaiPagePro
                 </div>
 
                 <div className="flex flex-col items-center gap-3 sm:flex-row">
-                    <div className="relative w-full sm:w-64">
+                    <div className="relative w-full sm:w-72">
                         <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
                         <Input
                             placeholder="Cari pegawai..."
@@ -104,18 +106,6 @@ export default function PegawaiList({ pegawais, roles, filters }: PegawaiPagePro
                             }}
                         />
                     </div>
-                    
-                    <Select value={filterState.per_page} onValueChange={(val) => handleFilterChange('per_page', val)}>
-                        <SelectTrigger className="w-full sm:w-[120px]">
-                            <SelectValue placeholder="Baris" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="5">5 Baris</SelectItem>
-                            <SelectItem value="10">10 Baris</SelectItem>
-                            <SelectItem value="20">20 Baris</SelectItem>
-                            <SelectItem value="all">Semua</SelectItem>
-                        </SelectContent>
-                    </Select>
 
                     <Select value={filterState.status} onValueChange={(val) => handleFilterChange('status', val)}>
                         <SelectTrigger className="w-full sm:w-[140px]">

@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { useDebouncedCallback } from 'use-debounce';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { ServiceIndexProps } from '@/types/service';
 import { ServiceStatusTabs } from './service-status-tabs';
 
@@ -12,15 +11,18 @@ export function ServiceFilters({ filters, children }: { filters: ServiceIndexPro
     const [filterState, setFilterState] = useState({
         search: filters.search ?? '',
         status: filters.status ?? 'all',
-        per_page: filters.per_page?.toString() ?? '10',
     });
 
     const applyFilters = (newFilters: typeof filterState) => {
         const query: Record<string, string> = {};
-        
+
         if (newFilters.search) query.search = newFilters.search;
         if (newFilters.status !== 'all') query.status = newFilters.status;
-        if (newFilters.per_page !== '10') query.per_page = newFilters.per_page;
+
+        if (typeof window !== 'undefined') {
+            const perPage = new URLSearchParams(window.location.search).get('per_page');
+            if (perPage && perPage !== '10') query.per_page = perPage;
+        }
 
         router.get('/services', query, { preserveState: true, replace: true });
     };
@@ -36,12 +38,12 @@ export function ServiceFilters({ filters, children }: { filters: ServiceIndexPro
     };
 
     const resetFilters = () => {
-        const defaultFilters = { search: '', status: 'all', per_page: '10' };
+        const defaultFilters = { search: '', status: 'all' };
         setFilterState(defaultFilters);
-        applyFilters(defaultFilters);
+        router.get('/services', {}, { preserveState: true, replace: true });
     };
 
-    const isFiltered = filterState.search || filterState.status !== 'all' || filterState.per_page !== '10';
+    const isFiltered = Boolean(filterState.search || filterState.status !== 'all');
 
     return (
         <div className="flex flex-col gap-4 w-full">
@@ -51,9 +53,9 @@ export function ServiceFilters({ filters, children }: { filters: ServiceIndexPro
                 onStatusChange={(val) => handleFilterChange('status', val)}
             />
 
-            {/* INPUT PENCARIAN & PAGINATION */}
+            {/* INPUT PENCARIAN & AKSI PENDUKUNG */}
             <div className="flex flex-col items-center gap-3 sm:flex-row">
-                <div className="relative w-full sm:w-64">
+                <div className="relative w-full sm:w-72">
                     <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
                     <Input
                         placeholder="Cari nota, nama, WA..."
@@ -65,18 +67,6 @@ export function ServiceFilters({ filters, children }: { filters: ServiceIndexPro
                         }}
                     />
                 </div>
-
-                <Select value={filterState.per_page} onValueChange={(val) => handleFilterChange('per_page', val)}>
-                    <SelectTrigger className="w-full bg-background sm:w-[120px]">
-                        <SelectValue placeholder="Baris" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="5">5 Baris</SelectItem>
-                        <SelectItem value="10">10 Baris</SelectItem>
-                        <SelectItem value="20">20 Baris</SelectItem>
-                        <SelectItem value="all">Semua</SelectItem>
-                    </SelectContent>
-                </Select>
 
                 {isFiltered && (
                     <Button variant="ghost" size="icon" onClick={resetFilters} title="Reset Filter">

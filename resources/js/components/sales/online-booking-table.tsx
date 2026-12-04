@@ -1,5 +1,6 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import Pagination from '@/components/ui/pagination';
 import { Globe } from 'lucide-react';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
@@ -28,43 +29,54 @@ export function OnlineBookingTable({ bookings }: OnlineBookingTableProps) {
         }
     };
 
-    if (bookings.data.length === 0) {
-        return (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-slate-500">
-                <Globe className="h-12 w-12 mb-4 opacity-20" />
-                <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">Kosong</h3>
-                <p className="text-sm">Belum ada pesanan masuk dari jalur online.</p>
-            </div>
-        );
-    }
-
     return (
-        <Table>
-            <TableHeader>
-                <TableRow>
-                    <TableHead>No. Booking</TableHead>
-                    <TableHead>Pelanggan</TableHead>
-                    <TableHead>Produk/Layanan</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Jatuh Tempo</TableHead>
-                </TableRow>
-            </TableHeader>
-            <TableBody>
-                {bookings.data.map((item) => (
-                    <TableRow key={item.id}>
-                        <TableCell className="font-medium font-mono">{item.booking_number}</TableCell>
-                        <TableCell>
-                            <div className="font-semibold">{item.customer_name}</div>
-                            <div className="text-xs text-muted-foreground">{item.customer_phone}</div>
-                        </TableCell>
-                        <TableCell>{item.product?.name || '-'}</TableCell>
-                        <TableCell>{getStatusBadge(item.status)}</TableCell>
-                        <TableCell>
-                            {item.expires_at ? format(new Date(item.expires_at), 'dd MMM HH:mm', { locale: id }) : '-'}
-                        </TableCell>
+        <div>
+            <Table>
+                <TableHeader>
+                    <TableRow className="bg-muted/50">
+                        <TableHead>No. Booking</TableHead>
+                        <TableHead>Pelanggan</TableHead>
+                        <TableHead>Produk/Layanan</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Jatuh Tempo</TableHead>
                     </TableRow>
-                ))}
-            </TableBody>
-        </Table>
+                </TableHeader>
+                <TableBody>
+                    {bookings.data.length === 0 ? (
+                        <TableRow>
+                            <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
+                                <div className="flex flex-col items-center justify-center">
+                                    <Globe className="h-10 w-10 mb-2 opacity-20" />
+                                    <span className="text-sm">Belum ada pesanan masuk dari jalur online.</span>
+                                </div>
+                            </TableCell>
+                        </TableRow>
+                    ) : (
+                        bookings.data.map((item) => (
+                            <TableRow key={item.id}>
+                                <TableCell className="font-medium font-mono text-sm">{item.booking_number}</TableCell>
+                                <TableCell>
+                                    <div className="font-semibold text-sm">{item.customer_name}</div>
+                                    <div className="text-xs text-muted-foreground">{item.customer_phone}</div>
+                                </TableCell>
+                                <TableCell className="text-sm">{item.product?.name || '-'}</TableCell>
+                                <TableCell>{getStatusBadge(item.status)}</TableCell>
+                                <TableCell className="text-sm">
+                                    {item.expires_at ? format(new Date(item.expires_at), 'dd MMM HH:mm', { locale: id }) : '-'}
+                                </TableCell>
+                            </TableRow>
+                        ))
+                    )}
+                </TableBody>
+            </Table>
+
+            <Pagination
+                links={bookings.links}
+                from={bookings.from}
+                to={bookings.to}
+                total={bookings.total}
+                perPage={bookings.per_page}
+            />
+        </div>
     );
 }

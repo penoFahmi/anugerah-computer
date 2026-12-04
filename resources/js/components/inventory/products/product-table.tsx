@@ -111,9 +111,7 @@ export function ProductTable({ products }: { products: PaginatedData<Product> })
                 </TableBody>
             </Table>
 
-            <div className="border-t border-border">
-                <Pagination links={products.links} from={products.from} to={products.to} total={products.total} />
-            </div>
+            <Pagination links={products.links} from={products.from} to={products.to} total={products.total} perPage={products.per_page} />
 
             <Dialog open={!!editProduct} onOpenChange={(val) => !val && setEditProduct(null)}>
                 <DialogContent className="sm:max-w-[700px] max-h-[90vh] overflow-y-auto">

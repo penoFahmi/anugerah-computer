@@ -70,22 +70,29 @@ export function TrashTable({ trashItems }: Props) {
                                     {item.deleted_at}
                                 </TableCell>
                                 <TableCell className="text-right">
-                                    <div className="flex justify-end gap-2">
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            className="h-8 border-emerald-200 text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
-                                            onClick={() => triggerAlert('restore', item)}
-                                        >
-                                            <RefreshCcw className="mr-1 h-4 w-4" /> Pulihkan
-                                        </Button>
+                                    <div className="flex justify-end gap-1">
+                                        <Tooltip>
+                                            <TooltipTrigger asChild>
+                                                <Button
+                                                    size="icon"
+                                                    variant="ghost"
+                                                    className="h-8 w-8 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+                                                    onClick={() => triggerAlert('restore', item)}
+                                                >
+                                                    <RefreshCcw className="h-4 w-4" />
+                                                </Button>
+                                            </TooltipTrigger>
+                                            <TooltipContent className="text-xs">
+                                                Pulihkan Data
+                                            </TooltipContent>
+                                        </Tooltip>
 
                                         <Tooltip>
                                             <TooltipTrigger asChild>
                                                 <Button
-                                                    size="sm"
-                                                    variant="destructive"
-                                                    className="h-8"
+                                                    size="icon"
+                                                    variant="ghost"
+                                                    className="h-8 w-8 text-destructive hover:bg-destructive/10"
                                                     onClick={() => triggerAlert('force_delete', item)}
                                                 >
                                                     <Trash2 className="h-4 w-4" />

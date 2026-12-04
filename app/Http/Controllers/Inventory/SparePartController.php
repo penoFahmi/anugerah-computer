@@ -42,11 +42,16 @@ class SparePartController extends Controller
             };
         }
 
-        $spareparts = $query->latest('id')->paginate(10)->withQueryString();
+        $spareparts = $query->latest('id')->paginate($this->resolvePerPage($request))->withQueryString();
 
         return Inertia::render('inventory/spareparts/list', [
             'spareparts' => $spareparts,
-            'filters' => $request->only(['search', 'filter_stock', 'filter_type']),
+            'filters' => [
+                'search' => $request->input('search', ''),
+                'filter_stock' => $request->input('filter_stock', 'all'),
+                'filter_type' => $request->input('filter_type', 'all'),
+                'per_page' => $this->resolvePerPageParam($request),
+            ],
         ]);
     }
 

@@ -32,6 +32,10 @@ export default function ProductList({ products, filters }: ProductPageProps) {
         const query: Record<string, string> = {};
         if (newFilters.search) query.search = newFilters.search;
         if (newFilters.filter_status !== 'all') query.filter_status = newFilters.filter_status;
+        if (typeof window !== 'undefined') {
+            const perPage = new URLSearchParams(window.location.search).get('per_page');
+            if (perPage && perPage !== '10') query.per_page = perPage;
+        }
         router.get('/inventory/products', query, { preserveState: true, replace: true });
     };
 

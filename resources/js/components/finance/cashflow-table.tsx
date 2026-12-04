@@ -1,5 +1,6 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import Pagination from '@/components/ui/pagination';
 import { ArrowDownRight, ArrowUpRight, Wallet } from 'lucide-react';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
@@ -74,61 +75,72 @@ export function CashflowTable({ transactions }: CashflowTableProps) {
         }).format(amount);
     };
 
-    if (transactions.data.length === 0) {
-        return (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-slate-500">
-                <Wallet className="h-12 w-12 mb-4 opacity-20" />
-                <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">Belum Ada Transaksi</h3>
-                <p className="text-sm">Belum ada pergerakan arus kas yang dicatat.</p>
-            </div>
-        );
-    }
-
     return (
-        <Table>
-            <TableHeader>
-                <TableRow>
-                    <TableHead>Tanggal</TableHead>
-                    <TableHead>Tipe</TableHead>
-                    <TableHead>Kategori</TableHead>
-                    <TableHead>Keterangan</TableHead>
-                    <TableHead className="text-right">Nominal</TableHead>
-                </TableRow>
-            </TableHeader>
-            <TableBody>
-                {transactions.data.map((item) => (
-                    <TableRow key={item.id}>
-                        <TableCell className="whitespace-nowrap">
-                            {format(new Date(item.transaction_date), 'dd MMM yyyy HH:mm', { locale: id })}
-                        </TableCell>
-                        <TableCell>
-                            {item.type === 'income' ? (
-                                <Badge variant="outline" className="bg-emerald-50 text-emerald-600 border-emerald-200">
-                                    <ArrowUpRight className="w-3 h-3 mr-1" /> Masuk
-                                </Badge>
-                            ) : (
-                                <Badge variant="outline" className="bg-red-50 text-red-600 border-red-200">
-                                    <ArrowDownRight className="w-3 h-3 mr-1" /> Keluar
-                                </Badge>
-                            )}
-                        </TableCell>
-                        <TableCell>
-                            {(() => {
-                                const badgeInfo = getCategoryBadge(item.category);
-                                return (
-                                    <Badge variant="outline" className={`font-semibold text-[11px] ${badgeInfo.className}`}>
-                                        {badgeInfo.label}
-                                    </Badge>
-                                );
-                            })()}
-                        </TableCell>
-                        <TableCell className="max-w-[200px] truncate" title={item.notes || ''}>{item.notes || '-'}</TableCell>
-                        <TableCell className={`text-right font-semibold ${item.type === 'income' ? 'text-emerald-600' : 'text-red-600'}`}>
-                            {item.type === 'income' ? '+' : '-'}{formatCurrency(item.amount)}
-                        </TableCell>
+        <div>
+            <Table>
+                <TableHeader>
+                    <TableRow className="bg-muted/50">
+                        <TableHead>Tanggal</TableHead>
+                        <TableHead>Tipe</TableHead>
+                        <TableHead>Kategori</TableHead>
+                        <TableHead>Keterangan</TableHead>
+                        <TableHead className="text-right">Nominal</TableHead>
                     </TableRow>
-                ))}
-            </TableBody>
-        </Table>
+                </TableHeader>
+                <TableBody>
+                    {transactions.data.length === 0 ? (
+                        <TableRow>
+                            <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
+                                <div className="flex flex-col items-center justify-center">
+                                    <Wallet className="h-10 w-10 mb-2 opacity-20" />
+                                    <span className="text-sm">Belum ada pergerakan arus kas yang dicatat.</span>
+                                </div>
+                            </TableCell>
+                        </TableRow>
+                    ) : (
+                        transactions.data.map((item) => (
+                            <TableRow key={item.id}>
+                                <TableCell className="whitespace-nowrap text-sm">
+                                    {format(new Date(item.transaction_date), 'dd MMM yyyy HH:mm', { locale: id })}
+                                </TableCell>
+                                <TableCell>
+                                    {item.type === 'income' ? (
+                                        <Badge variant="outline" className="bg-emerald-50 text-emerald-600 border-emerald-200 text-xs">
+                                            <ArrowUpRight className="w-3 h-3 mr-1" /> Masuk
+                                        </Badge>
+                                    ) : (
+                                        <Badge variant="outline" className="bg-red-50 text-red-600 border-red-200 text-xs">
+                                            <ArrowDownRight className="w-3 h-3 mr-1" /> Keluar
+                                        </Badge>
+                                    )}
+                                </TableCell>
+                                <TableCell>
+                                    {(() => {
+                                        const badgeInfo = getCategoryBadge(item.category);
+                                        return (
+                                            <Badge variant="outline" className={`font-semibold text-xs ${badgeInfo.className}`}>
+                                                {badgeInfo.label}
+                                            </Badge>
+                                        );
+                                    })()}
+                                </TableCell>
+                                <TableCell className="max-w-[260px] truncate text-sm" title={item.notes || ''}>{item.notes || '-'}</TableCell>
+                                <TableCell className={`text-right font-mono font-semibold text-sm ${item.type === 'income' ? 'text-emerald-600' : 'text-red-600'}`}>
+                                    {item.type === 'income' ? '+' : '-'}{formatCurrency(item.amount)}
+                                </TableCell>
+                            </TableRow>
+                        ))
+                    )}
+                </TableBody>
+            </Table>
+
+            <Pagination
+                links={transactions.links}
+                from={transactions.from}
+                to={transactions.to}
+                total={transactions.total}
+                perPage={transactions.per_page}
+            />
+        </div>
     );
 }

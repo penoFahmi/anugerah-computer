@@ -88,20 +88,10 @@ export function LogTable({ logs }: LogTableProps) {
         }
     };
 
-    if (logs.data.length === 0) {
-        return (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-slate-500">
-                <Terminal className="h-12 w-12 mb-4 opacity-20" />
-                <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">Log Bersih</h3>
-                <p className="text-sm">Belum ada aktivitas bot yang tercatat.</p>
-            </div>
-        );
-    }
-
     return (
         <div className="w-full">
             <Table>
-                <TableHeader className="bg-slate-50/50">
+                <TableHeader className="bg-muted/50">
                     <TableRow>
                         <TableHead>Waktu</TableHead>
                         <TableHead>Pengirim</TableHead>
@@ -113,7 +103,17 @@ export function LogTable({ logs }: LogTableProps) {
                     </TableRow>
                 </TableHeader>
                 <TableBody>
-                    {logs.data.map((item) => (
+                    {logs.data.length === 0 ? (
+                        <TableRow>
+                            <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+                                <div className="flex flex-col items-center justify-center">
+                                    <Terminal className="h-10 w-10 mb-2 opacity-20" />
+                                    <span className="text-sm">Belum ada aktivitas bot yang tercatat.</span>
+                                </div>
+                            </TableCell>
+                        </TableRow>
+                    ) : (
+                        logs.data.map((item) => (
                         <TableRow key={item.id} className="hover:bg-slate-50/50 transition-colors">
                             <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                                 {format(new Date(item.created_at), 'dd MMM HH:mm:ss', { locale: id })}
@@ -165,13 +165,12 @@ export function LogTable({ logs }: LogTableProps) {
                                 {getResolverBadge(item.resolved_by)}
                             </TableCell>
                         </TableRow>
-                    ))}
+                        ))
+                    )}
                 </TableBody>
             </Table>
-            
-            <div className="p-4 border-t">
-                <Pagination links={logs.links} from={logs.from} to={logs.to} total={logs.total} />
-            </div>
+
+            <Pagination links={logs.links} from={logs.from} to={logs.to} total={logs.total} perPage={logs.per_page} />
         </div>
     );
 }

@@ -1,7 +1,15 @@
-import { Link, router } from '@inertiajs/react';
-import { ShieldAlert, Ban, FileText } from 'lucide-react';
+import { router } from '@inertiajs/react';
+import { ShieldAlert, Ban, FileText, MoreHorizontal } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import Pagination from '@/components/ui/pagination';
 import {
     Table,
     TableBody,
@@ -27,30 +35,10 @@ export function WarrantyTable({
     warranties,
     onActionClick,
 }: WarrantyTableProps) {
-    const getRelativeUrl = (absoluteUrl: string | null) => {
-        if (!absoluteUrl) return null;
-        try {
-            const url = new URL(absoluteUrl);
-            return url.pathname + url.search;
-        } catch {
-            return absoluteUrl;
-        }
-    };
-
-    const parsePaginationLabel = (label: string) => {
-        const lowerLabel = label.toLowerCase();
-        if (lowerLabel.includes('prev')) return '‹ Sebelumnya';
-        if (lowerLabel.includes('next')) return 'Selanjutnya ›';
-        return label
-            .replace(/&laquo;/g, '')
-            .replace(/&raquo;/g, '')
-            .trim();
-    };
-
     const renderStatusBadge = (status: string, claimCount: number) => {
         const claimBadge =
             claimCount > 0 ? (
-                <span className="ml-1 text-[9px] font-bold">
+                <span className="ml-1 text-xs font-bold">
                     ({claimCount}x Klaim)
                 </span>
             ) : null;
@@ -114,7 +102,7 @@ export function WarrantyTable({
                                 <TableRow>
                                     <TableCell
                                         colSpan={7}
-                                        className="py-8 text-center text-muted-foreground"
+                                        className="py-10 text-center text-muted-foreground"
                                     >
                                         Tidak ada data garansi ditemukan.
                                     </TableCell>
@@ -126,6 +114,8 @@ export function WarrantyTable({
                                             warranties.per_page +
                                         index +
                                         1;
+                                    const isActive = item.status === 'active';
+
                                     return (
                                         <TableRow
                                             key={item.id}
@@ -134,11 +124,11 @@ export function WarrantyTable({
                                             <TableCell className="text-center font-medium text-muted-foreground">
                                                 {rowNumber}
                                             </TableCell>
-                                            <TableCell className="py-2">
+                                            <TableCell className="py-2.5">
                                                 <div className="text-sm font-bold text-emerald-600">
                                                     {item.warranty_code}
                                                 </div>
-                                                <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                                                <div className="mt-0.5 font-mono text-xs text-muted-foreground">
                                                     Nota: {item.order_number}
                                                 </div>
                                             </TableCell>
@@ -171,18 +161,14 @@ export function WarrantyTable({
                                             </TableCell>
                                             <TableCell className="pr-4 text-right">
                                                 <div className="flex items-center justify-end gap-1">
-                                                    {/* TOMBOL KLAIM (Hanya muncul jika aktif) */}
-                                                    {item.status ===
-                                                        'active' && (
+                                                    {isActive ? (
                                                         <>
                                                             <Tooltip>
-                                                                <TooltipTrigger
-                                                                    asChild
-                                                                >
+                                                                <TooltipTrigger asChild>
                                                                     <Button
                                                                         variant="ghost"
                                                                         size="icon"
-                                                                        className="h-8 w-8 text-blue-600"
+                                                                        className="h-8 w-8 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50"
                                                                         onClick={() =>
                                                                             onActionClick(
                                                                                 item,
@@ -193,60 +179,72 @@ export function WarrantyTable({
                                                                         <ShieldAlert className="h-4 w-4" />
                                                                     </Button>
                                                                 </TooltipTrigger>
-                                                                <TooltipContent>
-                                                                    Klaim
-                                                                    Garansi
+                                                                <TooltipContent className="text-xs">
+                                                                    Klaim Garansi
                                                                 </TooltipContent>
                                                             </Tooltip>
 
-                                                            <Tooltip>
-                                                                <TooltipTrigger
-                                                                    asChild
-                                                                >
+                                                            <DropdownMenu>
+                                                                <DropdownMenuTrigger asChild>
                                                                     <Button
                                                                         variant="ghost"
                                                                         size="icon"
-                                                                        className="h-8 w-8 text-red-600"
+                                                                        className="h-8 w-8 text-slate-500"
+                                                                    >
+                                                                        <MoreHorizontal className="h-4 w-4" />
+                                                                    </Button>
+                                                                </DropdownMenuTrigger>
+                                                                <DropdownMenuContent
+                                                                    align="end"
+                                                                    className="w-48"
+                                                                >
+                                                                    <DropdownMenuItem
+                                                                        onClick={() =>
+                                                                            router.get(
+                                                                                `/services?search=${item.order_number}`,
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <FileText className="mr-2 h-4 w-4 text-slate-500" />
+                                                                        <span>Lacak Nota Servis</span>
+                                                                    </DropdownMenuItem>
+                                                                    <DropdownMenuSeparator />
+                                                                    <DropdownMenuItem
                                                                         onClick={() =>
                                                                             onActionClick(
                                                                                 item,
                                                                                 'void',
                                                                             )
                                                                         }
+                                                                        className="text-destructive focus:bg-destructive/10 focus:text-destructive"
                                                                     >
-                                                                        <Ban className="h-4 w-4" />
-                                                                    </Button>
-                                                                </TooltipTrigger>
-                                                                <TooltipContent>
-                                                                    Hanguskan
-                                                                    (Void)
-                                                                </TooltipContent>
-                                                            </Tooltip>
+                                                                        <Ban className="mr-2 h-4 w-4" />
+                                                                        <span>Hanguskan (Void)</span>
+                                                                    </DropdownMenuItem>
+                                                                </DropdownMenuContent>
+                                                            </DropdownMenu>
                                                         </>
+                                                    ) : (
+                                                        <Tooltip>
+                                                            <TooltipTrigger asChild>
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="icon"
+                                                                    className="h-8 w-8 text-slate-500"
+                                                                    onClick={() =>
+                                                                        router.get(
+                                                                            `/services?search=${item.order_number}`,
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    <FileText className="h-4 w-4" />
+                                                                </Button>
+                                                            </TooltipTrigger>
+                                                            <TooltipContent className="text-xs">
+                                                                Lacak ke Nota Servis
+                                                            </TooltipContent>
+                                                        </Tooltip>
                                                     )}
-
-                                                    {/* LIHAT NOTA */}
-                                                    <Tooltip>
-                                                        <TooltipTrigger asChild>
-                                                            {/* Ganti ID dengan service_order_id jika Anda bisa memparsingnya dari string, 
-                                                                tapi cara paling mudah: redirect search order_number ke halaman servis */}
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                className="h-8 w-8 text-slate-500"
-                                                                onClick={() =>
-                                                                    router.get(
-                                                                        `/services?search=${item.order_number}`,
-                                                                    )
-                                                                }
-                                                            >
-                                                                <FileText className="h-4 w-4" />
-                                                            </Button>
-                                                        </TooltipTrigger>
-                                                        <TooltipContent>
-                                                            Lacak ke Nota Servis
-                                                        </TooltipContent>
-                                                    </Tooltip>
                                                 </div>
                                             </TableCell>
                                         </TableRow>
@@ -257,47 +255,13 @@ export function WarrantyTable({
                     </Table>
                 </div>
 
-                {warranties.data.length > 0 && (
-                    <div className="flex flex-col items-center justify-between gap-4 border-t px-4 py-3 text-sm text-muted-foreground sm:flex-row">
-                        <div>
-                            Menampilkan {warranties.from || 0} -{' '}
-                            {warranties.to || 0} dari {warranties.total} garansi
-                        </div>
-                        <div className="flex flex-wrap gap-1">
-                            {warranties.links.map((link, idx) => (
-                                <Button
-                                    key={idx}
-                                    variant={
-                                        link.active ? 'default' : 'outline'
-                                    }
-                                    size="sm"
-                                    disabled={!link.url}
-                                    onClick={() => {
-                                        const url = getRelativeUrl(link.url);
-                                        if (url)
-                                            router.get(
-                                                url,
-                                                {},
-                                                {
-                                                    preserveState: true,
-                                                    preserveScroll: true,
-                                                },
-                                            );
-                                    }}
-                                    className={`h-8 px-3 ${link.active ? 'pointer-events-none' : ''}`}
-                                >
-                                    <span
-                                        dangerouslySetInnerHTML={{
-                                            __html: parsePaginationLabel(
-                                                link.label,
-                                            ),
-                                        }}
-                                    />
-                                </Button>
-                            ))}
-                        </div>
-                    </div>
-                )}
+                <Pagination
+                    links={warranties.links}
+                    from={warranties.from}
+                    to={warranties.to}
+                    total={warranties.total}
+                    perPage={warranties.per_page}
+                />
             </div>
         </TooltipProvider>
     );

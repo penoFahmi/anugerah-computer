@@ -23,7 +23,6 @@ export function TrashFilters({
     const [filterState, setFilterState] = useState({
         search: filters.search ?? '',
         type: filters.type ?? 'all',
-        per_page: filters.per_page ?? '5',
     });
 
     const applyFilters = (newFilters: typeof filterState) => {
@@ -32,7 +31,10 @@ export function TrashFilters({
         // Abaikan parameter default agar URL tidak kotor
         if (newFilters.search) query.search = newFilters.search;
         if (newFilters.type !== 'all') query.type = newFilters.type;
-        if (newFilters.per_page !== '5') query.per_page = newFilters.per_page;
+        if (typeof window !== 'undefined') {
+            const perPage = new URLSearchParams(window.location.search).get('per_page');
+            if (perPage && perPage !== '10') query.per_page = perPage;
+        }
 
         router.get('/sampah', query, { preserveState: true, replace: true });
     };
@@ -51,20 +53,17 @@ export function TrashFilters({
     };
 
     const resetFilters = () => {
-        const defaultFilters = { search: '', type: 'all', per_page: '5' };
+        const defaultFilters = { search: '', type: 'all' };
         setFilterState(defaultFilters);
-        applyFilters(defaultFilters);
+        router.get('/sampah', {}, { preserveState: true, replace: true });
     };
 
     // Deteksi apakah ada filter yang sedang aktif
-    const isFiltered =
-        filterState.search ||
-        filterState.type !== 'all' ||
-        filterState.per_page !== '5';
+    const isFiltered = Boolean(filterState.search || filterState.type !== 'all');
 
     return (
         <div className="flex flex-col items-center gap-3 sm:flex-row">
-            <div className="relative w-full sm:w-64">
+            <div className="relative w-full sm:w-72">
                 <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
                     placeholder="Cari data terhapus..."
@@ -79,21 +78,6 @@ export function TrashFilters({
                     }}
                 />
             </div>
-
-            <Select
-                value={filterState.per_page}
-                onValueChange={(val) => handleFilterChange('per_page', val)}
-            >
-                <SelectTrigger className="w-full sm:w-[120px]">
-                    <SelectValue placeholder="Baris" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value="5">5 Baris</SelectItem>
-                    <SelectItem value="10">10 Baris</SelectItem>
-                    <SelectItem value="20">20 Baris</SelectItem>
-                    <SelectItem value="all">Semua</SelectItem>
-                </SelectContent>
-            </Select>
 
             <Select
                 value={filterState.type}

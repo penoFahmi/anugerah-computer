@@ -32,7 +32,7 @@ class CashflowController extends Controller
             $query->whereDate('transaction_date', $date);
         }
 
-        $transactions = $query->paginate(15)->withQueryString();
+        $transactions = $query->paginate($this->resolvePerPage($request))->withQueryString();
 
         $today = Carbon::today();
         $summary = [
@@ -43,7 +43,12 @@ class CashflowController extends Controller
         return Inertia::render('finance/cashflow/list', [
             'transactions' => $transactions,
             'summary' => $summary,
-            'filters' => $request->only(['search', 'type', 'date']),
+            'filters' => [
+                'search' => $request->input('search', ''),
+                'type' => $request->input('type', 'all'),
+                'date' => $request->input('date', ''),
+                'per_page' => $this->resolvePerPageParam($request),
+            ],
         ]);
     }
 }

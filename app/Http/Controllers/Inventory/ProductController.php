@@ -37,11 +37,15 @@ class ProductController extends Controller
             }
         }
 
-        $products = $query->latest('id')->paginate(10)->withQueryString();
+        $products = $query->latest('id')->paginate($this->resolvePerPage($request))->withQueryString();
 
         return Inertia::render('inventory/products/list', [
             'products' => $products,
-            'filters' => $request->only(['search', 'filter_status']),
+            'filters' => [
+                'search' => $request->input('search', ''),
+                'filter_status' => $request->input('filter_status', 'all'),
+                'per_page' => $this->resolvePerPageParam($request),
+            ],
         ]);
     }
 

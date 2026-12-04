@@ -32,11 +32,14 @@ class TradeInController extends Controller
                 });
         }
 
-        $tradeIns = $query->paginate(10)->withQueryString();
+        $tradeIns = $query->paginate($this->resolvePerPage($request))->withQueryString();
 
         return Inertia::render('sales/trade-in/list', [
             'tradeIns' => $tradeIns,
-            'filters' => $request->only(['search']),
+            'filters' => [
+                'search' => $request->input('search', ''),
+                'per_page' => $this->resolvePerPageParam($request),
+            ],
         ]);
     }
 

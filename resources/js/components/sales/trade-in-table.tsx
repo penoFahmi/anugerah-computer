@@ -126,6 +126,7 @@ export function TradeInTable({ tradeIns }: TradeInTableProps) {
                 <Table>
                     <TableHeader>
                         <TableRow className="bg-muted/50">
+                            <TableHead className="w-[56px] text-center">No</TableHead>
                             <TableHead>No. Pembelian</TableHead>
                             <TableHead>Pelanggan</TableHead>
                             <TableHead>Barang &amp; Spesifikasi</TableHead>
@@ -138,7 +139,7 @@ export function TradeInTable({ tradeIns }: TradeInTableProps) {
                     <TableBody>
                         {tradeIns.data.length === 0 ? (
                             <TableRow>
-                                <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+                                <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
                                     <div className="flex flex-col items-center justify-center">
                                         <PackageOpen className="mb-2 h-10 w-10 opacity-20" />
                                         <span className="text-sm">
@@ -148,12 +149,17 @@ export function TradeInTable({ tradeIns }: TradeInTableProps) {
                                 </TableCell>
                             </TableRow>
                         ) : (
-                            tradeIns.data.map((item) => {
+                            tradeIns.data.map((item, index) => {
                                 const pm = getPaymentBadge(item.payment_method);
                                 const MethodIcon = pm.Icon;
+                                const rowNumber =
+                                    (tradeIns.current_page - 1) * tradeIns.per_page + index + 1;
 
                                 return (
                                     <TableRow key={item.id}>
+                                        <TableCell className="text-center font-mono text-xs text-muted-foreground">
+                                            {rowNumber}
+                                        </TableCell>
                                         <TableCell className="font-mono text-sm font-medium">
                                             {item.purchase_number}
                                         </TableCell>

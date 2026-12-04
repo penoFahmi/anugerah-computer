@@ -39,6 +39,11 @@ export interface PosReceiptItem {
     subtotal: number;
 }
 
+export interface PosReceiptWarranty {
+    warranty_code: string;
+    end_date: string;
+}
+
 export interface PosInvoiceData {
     id?: number;
     invoice_number: string;
@@ -52,6 +57,7 @@ export interface PosInvoiceData {
     paid_amount: number;
     change: number;
     items: PosReceiptItem[];
+    warranties?: PosReceiptWarranty[];
 }
 
 export interface PosStoreInfo {

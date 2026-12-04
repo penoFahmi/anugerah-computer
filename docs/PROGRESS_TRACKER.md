@@ -1,7 +1,7 @@
 # 📊 Progress Tracker & Status Fitur
 
-*Terakhir Diperbarui: 4 Desember 2026*  
-*Status Keseluruhan Proyek: **~99% Selesai (Web — Seluruh Modul Operasional Tuntas) | Fase 1 Selesai (Mobile API — Dijeda)***
+*Terakhir Diperbarui: 5 Desember 2026*  
+*Status Keseluruhan Proyek: **~99% Selesai (Web — Seluruh Modul Operasional & SOP Servis Tuntas) | Fase 1 Selesai (Mobile API — Dijeda)***
 
 ---
 
@@ -16,15 +16,15 @@
 | ID | Fitur | Status | Catatan Teknis / Detail |
 | :---: | :--- | :---: | :--- |
 | SRV-01 | Pendaftaran Tiket Servis Baru (+ Backdate Tanggal) | 🟢 Selesai | Auto-create Pelanggan & Perangkat (*firstOrCreate*), input tanggal masuk (`service_date` / backdate), no nota `SRV-YYYYMMDD-XXX` ikut tanggal, pencatatan otomatis DP ke buku kas. |
-| SRV-02 | Daftar Antrean, KPI, Counter Tab & Filter Servis (`/services`) | 🟢 Selesai | 4 KPI operasional, counter di tiap tab status, filter periode (termasuk *Menginap > 3 Hari*), tipe unit, teknisi, badge SLA aging, dan paginasi standar. |
-| SRV-03 | Papan Operasi Kanban (`/kanban`) | 🟢 Selesai | Drag-and-drop antar kolom status, WebSocket real-time, pencarian cepat & filter teknisi, sync modal sparepart (`pivot_id`), dan badge SLA aging. |
+| SRV-02 | Daftar Antrean, KPI, Counter Tab, Fast-Track & Filter Servis (`/services`) | 🟢 Selesai | 4 KPI operasional, counter di tiap tab status, filter periode (termasuk *Menginap > 3 Hari*), tipe unit, teknisi, badge SLA aging, mode **Fast-Track Selesai** (1 langkah dari status awal + pilih teknisi & sparepart), serta standarisasi form sesuai `STANDAR_UI_UX.md`. |
+| SRV-03 | Papan Operasi Kanban & Smart Drag-to-Complete (`/kanban`) | 🟢 Selesai | Drag-and-drop antar kolom status, *Smart Drag* ke kolom `Selesai` langsung membuka modal Fast-Track, WebSocket real-time, pencarian cepat & filter teknisi, sync modal sparepart (`pivot_id`), dan badge SLA aging. |
 | SRV-04 | Pasang & Copot Sparepart di Servisan | 🟢 Selesai | Integrasi `attachSparepart` (potong stok) dan `detachSparepart` (kembalikan stok fisik). |
 | SRV-05 | Cetak Nota Penerimaan & Lunas (PDF) | 🟢 Selesai | Template Blade `DomPDF` ukuran kertas termal 80mm (`226.77 x 600 pt`). |
 | SRV-06 | Pemicu Penawaran Estimasi via WhatsApp | 🟢 Selesai | Tombol kirim penawaran estimasi langsung via `WaGateway::sendMessage`. |
 | SRV-07 | Ekspor & Impor Servis via Excel | 🟢 Selesai | Template CSV dan ekspor/impor massal format `.xlsx`. |
 | SRV-08 | Pengiriman Otomatis Struk PDF Lunas ke WA | 🟢 Selesai | Job antrean `SendFinalReceiptPdf` menyimpan ke storage publik lalu kirim link dokumen via WA. |
-| SRV-09 | Integritas Kas & Rollback Idempoten | 🟢 Selesai | Logika `syncServiceFinancials`: pelunasan hanya mencatat sisa tagihan (`final - DP`), auto-rollback kas masuk fiktif dan garansi saat salah klik status mundur dari `taken`/`returned`. |
-| SRV-10 | Pembatalan Fleksibel & Refund DP Kasir | 🟢 Selesai | Pembatalan gratis/berbayar, opsi refund DP (full, potong cek, hangus), petunjuk visual fisik kasir (Kas Keluar vs Kas Masuk), dan rollback bebas bug. |
+| SRV-09 | Integritas Kas Cash-Basis, Proteksi DP & Rollback Idempoten | 🟢 Selesai | Terpusat di `ServiceOrderService` (`docs/SOP_ALUR_SERVIS.md`): metode bayar DP tidak tertimpa pelunasan, kas batal hanya dicatat saat `RETURNED`, auto-refund kelebihan DP saat `TAKEN`, dan rollback bersih. |
+| SRV-10 | Pembatalan Fleksibel, Proteksi Sparepart & Refund DP Kasir | 🟢 Selesai | Pembatalan gratis/berbayar, validasi `refund <= DP`, proteksi blokir `RETURNED` jika masih ada sparepart terpasang (tombol Copot langsung di modal), dan pemulihan stok saat hapus nota. |
 | SRV-11 | Pemisahan Jelas DP vs Pelunasan Servis di Kasir | 🟢 Selesai | Eliminasi input rancu DP di modal serahkan unit, kalkulasi otomatis sisa pelunasan, badge warna kategori arus kas, dan koreksi histori pembukuan. |
 
 ---
@@ -36,15 +36,16 @@
 | WRN-02 | Monitoring Status Garansi, KPI & Sisa Hari (`/garansi`) | 🟢 Selesai | 4 KPI (Aktif, Akan Habis ≤7 Hari, Pernah Diklaim, Kedaluwarsa/Void), fix deteksi expired enum & filter `claimed`, pencarian HP `08`↔`62`, indikator sisa hari, dan alasan Void. |
 | WRN-03 | Klaim Garansi (`/garansi/{id}/claim`) | 🟢 Selesai | Validasi status aktif & belum kedaluwarsa di backend, membuat servis baru berbiaya Rp 0 yang mereferensikan kartu garansi asal. |
 | WRN-04 | Pembatalan Garansi (*Void*) | 🟢 Selesai | Aksi pembatalan jika segel rusak atau human error pengguna. |
+| WRN-05 | Refund Garansi Penuh / Parsial (`/garansi` & Tiket Klaim Batal) | 🟢 Selesai | Refund langsung dari `/garansi` (`Full 100%` / `50%` / parsial) maupun dari tiket `KLAIM GARANSI` batal di `/services`, otomatis catat Kas Keluar `Refund Pelanggan` sesuai metode bayar & tutup (`VOID`) kartu garansi asal (reversible saat rollback). |
 
 ---
 
 ## 3. 🛒 Modul Penjualan & Kasir (POS)
 | ID | Fitur | Status | Catatan Teknis / Detail |
 | :---: | :--- | :---: | :--- |
-| POS-01 | Antarmuka Kasir Retail (`/sales/pos`) | 🟢 Selesai | Cari produk/sparepart (auto-refresh stok pasca checkout), keranjang belanja, metode bayar (`Tunai`/`Transfer`/`QRIS`), tautan opsional Pelanggan CRM, hitung diskon, kembalian, shortcut `F2`, dan proteksi stok kosong/minus. |
-| POS-02 | Pemrosesan Transaksi Atomik POS | 🟢 Selesai | `DB::transaction` + `lockForUpdate()`: nomor faktur `INV-`, potong stok sparepart, update laptop `sold`, catat kas masuk (`POS_RETAIL`) sesuai metode bayar, dan proteksi RBAC `administrator\|pegawai`. |
-| POS-03 | Cetak Struk Belanja & Riwayat Kasir Hari Ini | 🟢 Selesai | Struk belanja dinamis (`StoreSetting`, nama kasir, pelanggan, metode bayar, nama item asli) + modal **Riwayat POS Hari Ini** untuk cetak ulang struk. |
+| POS-01 | Antarmuka Kasir Retail (`/sales/pos`) | 🟢 Selesai | Cari produk/sparepart (foto thumbnail, SKU, badge qty di keranjang, auto-refresh stok pasca checkout), metode bayar (`Tunai`/`Transfer`/`QRIS`), tautan opsional Pelanggan CRM, auto-clamp diskon, `Enter` bayar, shortcut `F1`/`F2`/`Esc` aman, dan proteksi stok kosong/minus. |
+| POS-02 | Pemrosesan Transaksi Atomik POS & Garansi Laptop | 🟢 Selesai | `DB::transaction` + `lockForUpdate()`: hitung ulang 100% harga & subtotal dari DB, anti duplikat laptop, nomor faktur `INV-`, potong stok sparepart, update laptop `sold`, terbit **Kartu Garansi otomatis** (`warranty_days > 0`), catat kas masuk (`POS_RETAIL`), dan proteksi RBAC `administrator\|pegawai`. |
+| POS-03 | Cetak Struk Belanja Termal 80mm & Riwayat Kasir Hari Ini | 🟢 Selesai | Listener `router.on('flash')` untuk auto-buka struk dinamis (`StoreSetting`, kasir, pelanggan, metode bayar, item asli, kode garansi), CSS `@media print` 80mm bersih di `app.css`, + modal **Riwayat POS Hari Ini** (`withTrashed`) untuk cetak ulang struk. |
 | POS-04 | Pembelian Laptop Bekas / Trade-In (`/sales/trade-in`) | 🟢 Selesai | Catat unit bekas (`TRD-`), 3 KPI, filter metode/tanggal/pencarian HP (`08`↔`62`), modal detail, integrasi kas keluar (`TRADE_IN`), dan aksi **"Masukkan ke Katalog Laptop"** (HPP & foto otomatis). |
 | POS-05 | Antrean Pesanan Daring (`/sales/online`) | 🟢 Selesai | 4 KPI klik-filter, pencarian HP ternormalisasi, aksi **Konfirmasi** (perpanjang 24 jam), **Selesaikan & Bayar** (terbit `INV-`, masuk Arus Kas `POS_RETAIL`, laptop jadi `sold`), **Batalkan** (kembalikan laptop ke `ready`), dan pintasan Chat WA. |
 | POS-06 | Formulir Booking Online dari Katalog Publik (`/katalog` & `/`) | 🟢 Selesai | Modal booking di `/katalog` dan beranda (`/`), endpoint publik `POST /katalog/book` (`throttle:10,1` + `lockForUpdate`), nomor `BKG-YYYYMMDD-XXX`, kunci unit `booked` 24 jam, salin kode booking, dan tombol konfirmasi WA otomatis. |

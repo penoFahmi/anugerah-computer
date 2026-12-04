@@ -1,9 +1,7 @@
 import { usePage } from '@inertiajs/react';
 import {
     Eye,
-    EyeOff,
     Image as ImageIcon,
-    MoreHorizontal,
     Pencil,
     ShieldCheck,
     Trash2,
@@ -19,12 +17,6 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import Pagination from '@/components/ui/pagination';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -39,7 +31,6 @@ export function ProductTable({ products }: { products: PaginatedData<Product> })
     const isAdmin = roles.includes('administrator');
     const canManage = isAdmin || roles.includes('pegawai');
 
-    const [showPurchasePrice, setShowPurchasePrice] = useState(false);
     const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
     const [editProduct, setEditProduct] = useState<Product | null>(null);
     const [alertConfig, setAlertConfig] = useState<{
@@ -96,25 +87,7 @@ export function ProductTable({ products }: { products: PaginatedData<Product> })
                     <TableRow>
                         <TableHead className="w-[80px] text-center">Foto</TableHead>
                         <TableHead>Produk &amp; Spesifikasi</TableHead>
-                        {isAdmin && (
-                            <TableHead>
-                                <div className="flex items-center gap-2">
-                                    HPP (Modal)
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowPurchasePrice(!showPurchasePrice)}
-                                        className="text-muted-foreground hover:text-foreground"
-                                        title={showPurchasePrice ? 'Sembunyikan Modal' : 'Tampilkan Modal'}
-                                    >
-                                        {showPurchasePrice ? (
-                                            <EyeOff className="h-4 w-4" />
-                                        ) : (
-                                            <Eye className="h-4 w-4" />
-                                        )}
-                                    </button>
-                                </div>
-                            </TableHead>
-                        )}
+                        {isAdmin && <TableHead>HPP (Modal)</TableHead>}
                         <TableHead>Harga Jual</TableHead>
                         <TableHead className="text-center">Status</TableHead>
                         <TableHead className="w-[120px] text-right">Aksi</TableHead>
@@ -176,16 +149,10 @@ export function ProductTable({ products }: { products: PaginatedData<Product> })
                                     </TableCell>
                                     {isAdmin && (
                                         <TableCell>
-                                            <div
-                                                className={`font-mono text-sm ${
-                                                    showPurchasePrice
-                                                        ? 'text-foreground'
-                                                        : 'select-none text-muted-foreground blur-[4px]'
-                                                }`}
-                                            >
+                                            <div className="font-mono text-sm text-foreground">
                                                 {formatRupiah(p.purchase_price)}
                                             </div>
-                                            {showPurchasePrice && margin !== null && (
+                                            {margin !== null && (
                                                 <div
                                                     className={`mt-0.5 font-mono text-xs ${
                                                         margin >= 0
@@ -244,27 +211,22 @@ export function ProductTable({ products }: { products: PaginatedData<Product> })
                                             )}
 
                                             {isAdmin && (
-                                                <DropdownMenu>
-                                                    <DropdownMenuTrigger asChild>
+                                                <Tooltip>
+                                                    <TooltipTrigger asChild>
                                                         <Button
                                                             type="button"
                                                             size="icon"
                                                             variant="ghost"
-                                                            className="h-8 w-8 text-muted-foreground"
-                                                        >
-                                                            <MoreHorizontal className="h-4 w-4" />
-                                                        </Button>
-                                                    </DropdownMenuTrigger>
-                                                    <DropdownMenuContent align="end" className="w-44">
-                                                        <DropdownMenuItem
-                                                            className="cursor-pointer text-destructive focus:bg-destructive/10 focus:text-destructive"
+                                                            className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
                                                             onClick={() => triggerAlert('delete', p)}
                                                         >
-                                                            <Trash2 className="mr-2 h-4 w-4" />
-                                                            <span>Hapus Produk</span>
-                                                        </DropdownMenuItem>
-                                                    </DropdownMenuContent>
-                                                </DropdownMenu>
+                                                            <Trash2 className="h-4 w-4" />
+                                                        </Button>
+                                                    </TooltipTrigger>
+                                                    <TooltipContent className="text-xs">
+                                                        Hapus Produk
+                                                    </TooltipContent>
+                                                </Tooltip>
                                             )}
                                         </div>
                                     </TableCell>

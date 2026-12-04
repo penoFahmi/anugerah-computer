@@ -57,7 +57,7 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
         estimated_cost: '',
         down_payment: '',
         payment_method: 'cash',
-        send_wa: true,
+        send_wa: false,
     });
 
     useEffect(() => {
@@ -73,15 +73,6 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
         }
     }, [isOpen]);
 
-    // --- HELPER FORMAT RUPIAH ---
-    const formatNumberWithDots = (value: string) => {
-        const clean = value.replace(/\D/g, '');
-        if (!clean) return '';
-        return new Intl.NumberFormat('id-ID').format(Number(clean));
-    };
-
-    const getCleanNumber = (value: string) => value.replace(/\D/g, '');
-
     const handleEstimatedCostChange = (val: string) => {
         setDisplayEstimatedCost(formatNumberWithDots(val));
         setData('estimated_cost', getCleanNumber(val));
@@ -91,7 +82,6 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
         setDisplayDownPayment(formatNumberWithDots(val));
         setData('down_payment', getCleanNumber(val));
     };
-    // ----------------------------
 
     const handlePhoneChange = (val: string) => {
         // Otomatis format nomor HP jadi +62 8XX-XXXX-XXXX
@@ -187,16 +177,16 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
             <DialogContent className="flex max-h-[95vh] flex-col overflow-hidden rounded-xl border-border p-0 shadow-xl sm:max-w-[850px]">
                 <form onSubmit={handleSubmit} className="flex h-full flex-col overflow-hidden">
                     {/* Header Formal */}
-                    <div className="shrink-0 flex items-center gap-3 border-b border-border bg-muted/20 p-4">
-                        <div className="rounded-lg bg-primary/10 p-2">
-                            <Laptop className="h-5 w-5 text-primary" />
+                    <div className="flex shrink-0 items-center gap-3 border-b border-border bg-muted/40 px-6 py-4">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                            <Laptop className="h-4 w-4" />
                         </div>
-                        <DialogHeader className="text-left space-y-0 text-left sm:text-left">
-                            <DialogTitle className="text-sm font-bold text-foreground">
+                        <DialogHeader className="space-y-0.5 text-left sm:text-left">
+                            <DialogTitle className="text-base font-bold text-foreground">
                                 Registrasi Penerimaan Servis
                             </DialogTitle>
-                            <DialogDescription className="text-[11px] mt-0.5">
-                                Sistem akan mendeteksi otomatis data pelanggan terdaftar.
+                            <DialogDescription className="text-xs">
+                                Sistem mendeteksi otomatis data pelanggan dan perangkat terdaftar berdasarkan nomor WhatsApp.
                             </DialogDescription>
                         </DialogHeader>
                     </div>
@@ -215,6 +205,15 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
                                 {/* Panel Pelanggan */}
                                 <div className="space-y-4">
                                     <h3 className="text-base font-semibold text-foreground border-b border-border pb-2">Informasi Pelanggan</h3>
+                                    
+                                    <div className="space-y-2">
+                                        <Label htmlFor="name" className={errors.name ? 'text-destructive font-semibold' : 'text-slate-600 dark:text-slate-400 font-semibold'}>
+                                            Nama Lengkap <span className="text-destructive">*</span>
+                                        </Label>
+                                        <Input id="name" placeholder="Sesuai identitas" value={data.name} onChange={(e) => setData('name', e.target.value)} readOnly={!!selectedCustomer} className={selectedCustomer ? 'cursor-not-allowed bg-slate-100 dark:bg-slate-900 text-slate-500' : errors.name ? 'border-destructive' : 'border-slate-300 dark:border-slate-700'} />
+                                        {selectedCustomer && <p className="text-xs font-medium text-emerald-600 dark:text-emerald-500 mt-1">✓ Memuat data pelanggan terdaftar.</p>}
+                                        {errors.name && <p className="text-xs font-medium text-destructive mt-1">{errors.name}</p>}
+                                    </div>
                                     
                                     <div className="relative space-y-2">
                                         <Label htmlFor="phone" className={errors.phone ? 'text-destructive font-semibold' : 'text-slate-600 dark:text-slate-400 font-semibold'}>
@@ -238,15 +237,6 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
                                                 ))}
                                             </div>
                                         )}
-                                    </div>
-
-                                    <div className="space-y-2">
-                                        <Label htmlFor="name" className={errors.name ? 'text-destructive font-semibold' : 'text-slate-600 dark:text-slate-400 font-semibold'}>
-                                            Nama Lengkap <span className="text-destructive">*</span>
-                                        </Label>
-                                        <Input id="name" placeholder="Sesuai identitas" value={data.name} onChange={(e) => setData('name', e.target.value)} readOnly={!!selectedCustomer} className={selectedCustomer ? 'cursor-not-allowed bg-slate-100 dark:bg-slate-900 text-slate-500' : errors.name ? 'border-destructive' : 'border-slate-300 dark:border-slate-700'} />
-                                        {selectedCustomer && <p className="text-xs font-medium text-emerald-600 dark:text-emerald-500 mt-1">✓ Memuat data pelanggan terdaftar.</p>}
-                                        {errors.name && <p className="text-xs font-medium text-destructive mt-1">{errors.name}</p>}
                                     </div>
                                 </div>
 
@@ -298,14 +288,8 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
                                         </div>
                                     )}
                                 </div>
-                            </div>
 
-                            {/* KOLOM KANAN (KELUHAN & KEUANGAN) */}
-                            <div className="space-y-8">
-                                <div className="space-y-4">
-                                    <h3 className="text-base font-semibold text-foreground border-b border-border pb-2">Detail Servis</h3>
-
-                                    <div className="space-y-2">
+                                <div className="space-y-2">
                                         <Label htmlFor="service_date" className="flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-400">
                                             <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
                                             Tanggal &amp; Jam Masuk Servis
@@ -318,10 +302,16 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
                                             onChange={(e) => setData('service_date', e.target.value)}
                                         />
                                         <p className="text-xs text-muted-foreground">
-                                            Default hari ini. Ubah ke tanggal mundur jika mencatat servisan lama yang lupa diinput (No. Nota &amp; DP otomatis mengikuti).
+                                            Ubah ke tanggal mundur jika mencatat servisan lama.
                                         </p>
                                         {errors.service_date && <p className="text-xs font-medium text-destructive">{errors.service_date}</p>}
-                                    </div>
+                                </div>
+                            </div>
+
+                            {/* KOLOM KANAN (KELUHAN & KEUANGAN) */}
+                            <div className="space-y-8">
+                                <div className="space-y-4">
+                                    <h3 className="text-base font-semibold text-foreground border-b border-border pb-2">Detail Servis</h3>
                                     
                                     <div className="space-y-2">
                                         <Label htmlFor="complaint" className={errors.complaint ? 'font-semibold text-destructive' : 'font-semibold text-slate-600 dark:text-slate-400'}>
@@ -376,22 +366,22 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
                                                     <div className="flex justify-between items-center h-4">
                                                         <Label htmlFor="down_payment" className="text-xs font-semibold text-slate-600 dark:text-slate-400">Pembayaran Awal / DP</Label>
                                                         {Number(data.estimated_cost || 0) > 0 && Number(data.down_payment || 0) >= Number(data.estimated_cost || 0) && (
-                                                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400 tracking-wider">
+                                                            <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-bold tracking-wider text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400">
                                                                 LUNAS
                                                             </span>
                                                         )}
                                                     </div>
                                                     <div className="relative">
-                                                        <span className="absolute top-2.5 left-3 text-xs font-semibold text-slate-400">Rp</span>
+                                                        <span className="absolute top-2.5 left-3 text-xs font-semibold text-muted-foreground">Rp</span>
                                                         <Input 
                                                             id="down_payment" type="text" placeholder="0" 
-                                                            className={`bg-background pl-9 font-mono font-medium shadow-sm transition-colors ${Number(data.estimated_cost || 0) > 0 && Number(data.down_payment || 0) >= Number(data.estimated_cost || 0) ? 'border-emerald-500 focus-visible:ring-emerald-500' : 'border-slate-300'}`} 
+                                                            className={`bg-background pl-9 font-mono font-medium transition-colors ${Number(data.estimated_cost || 0) > 0 && Number(data.down_payment || 0) >= Number(data.estimated_cost || 0) ? 'border-emerald-500 focus-visible:ring-emerald-500' : ''}`} 
                                                             value={displayDownPayment} onChange={(e) => handleDownPaymentChange(e.target.value)} 
                                                         />
                                                     </div>
                                                     {Number(data.down_payment || 0) > 0 && (
-                                                        <div className="space-y-1 pt-1.5">
-                                                            <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider block">Metode Bayar DP</span>
+                                                        <div className="space-y-1.5 pt-1.5">
+                                                            <span className="block text-xs font-medium text-muted-foreground">Metode Bayar DP</span>
                                                             <div className="grid grid-cols-3 gap-1.5">
                                                                 {[
                                                                     { id: 'cash', label: 'Tunai' },
@@ -402,10 +392,10 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
                                                                         key={m.id}
                                                                         type="button"
                                                                         onClick={() => setData('payment_method', m.id)}
-                                                                        className={`py-1 text-[11px] font-semibold rounded border transition-all cursor-pointer ${
+                                                                        className={`cursor-pointer rounded-md border py-1.5 text-xs font-medium transition-colors ${
                                                                             data.payment_method === m.id
-                                                                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                                                                                : 'bg-muted/50 text-slate-600 dark:text-slate-400 border-border hover:bg-muted'
+                                                                                ? 'border-primary bg-primary/10 text-primary'
+                                                                                : 'border-input bg-background text-muted-foreground hover:bg-muted'
                                                                         }`}
                                                                     >
                                                                         {m.label}
@@ -462,27 +452,45 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
                         </div>
                     </div>
 
-                    {/* Footer Dialog */}
-                    <div className="flex shrink-0 justify-end gap-3 border-t border-border bg-muted/20 p-4">
-                        <Button type="button" variant="outline" onClick={onClose} disabled={processing} className="min-w-[100px] h-9 text-xs border-slate-300">
+                    {/* Footer Dialog: Tombol Utama = Simpan Biasa, WA = Aksi Sekunder */}
+                    <div className="flex shrink-0 justify-end gap-2 border-t border-border bg-muted/30 px-6 py-4">
+                        <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={processing}>
                             Batal
                         </Button>
-                        <Button 
-                            type="submit" 
-                            disabled={processing} 
-                            onClick={() => setData('send_wa', false)} 
-                            variant="secondary" 
-                            className="min-w-[120px] h-9 text-xs font-semibold shadow-sm"
+                        <Button
+                            type="submit"
+                            size="sm"
+                            variant="outline"
+                            disabled={processing}
+                            onClick={() => setData('send_wa', true)}
+                            className="border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
                         >
-                            {processing && !data.send_wa ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> ...</> : 'Simpan'}
+                            {processing && data.send_wa ? (
+                                <>
+                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                    Mengirim...
+                                </>
+                            ) : (
+                                <>
+                                    <Send className="mr-1.5 h-4 w-4" />
+                                    Simpan &amp; Kirim WA
+                                </>
+                            )}
                         </Button>
-                        <Button 
-                            type="submit" 
-                            disabled={processing} 
-                            onClick={() => setData('send_wa', true)} 
-                            className="min-w-[160px] h-9 text-xs font-semibold tracking-wide shadow-sm bg-emerald-600 hover:bg-emerald-700 text-white"
+                        <Button
+                            type="submit"
+                            size="sm"
+                            disabled={processing}
+                            onClick={() => setData('send_wa', false)}
                         >
-                            {processing && data.send_wa ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> ...</> : <><Send className="mr-1.5 h-3.5 w-3.5" /> Simpan & Kirim WA</>}
+                            {processing && !data.send_wa ? (
+                                <>
+                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                    Menyimpan...
+                                </>
+                            ) : (
+                                'Simpan'
+                            )}
                         </Button>
                     </div>
                 </form>

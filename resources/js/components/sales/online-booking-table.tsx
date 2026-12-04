@@ -166,6 +166,7 @@ export function OnlineBookingTable({ bookings }: OnlineBookingTableProps) {
                 <Table>
                     <TableHeader>
                         <TableRow className="bg-muted/50">
+                            <TableHead className="w-[56px] text-center">No</TableHead>
                             <TableHead>No. Booking</TableHead>
                             <TableHead>Pelanggan</TableHead>
                             <TableHead>Unit Laptop</TableHead>
@@ -177,7 +178,7 @@ export function OnlineBookingTable({ bookings }: OnlineBookingTableProps) {
                     <TableBody>
                         {bookings.data.length === 0 ? (
                             <TableRow>
-                                <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
+                                <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
                                     <div className="flex flex-col items-center justify-center">
                                         <Globe className="mb-2 h-10 w-10 opacity-20" />
                                         <span className="text-sm">
@@ -187,8 +188,10 @@ export function OnlineBookingTable({ bookings }: OnlineBookingTableProps) {
                                 </TableCell>
                             </TableRow>
                         ) : (
-                            bookings.data.map((item) => {
+                            bookings.data.map((item, index) => {
                                 const cleanPhone = (item.customer_phone || '').replace(/\D/g, '');
+                                const rowNumber =
+                                    (bookings.current_page - 1) * bookings.per_page + index + 1;
                                 const waText = encodeURIComponent(
                                     `Halo Kak ${item.customer_name}, kami dari Anugerah Computer mengonfirmasi booking unit ${item.product?.name ?? ''} (Kode: ${item.booking_number}).`,
                                 );
@@ -200,6 +203,9 @@ export function OnlineBookingTable({ bookings }: OnlineBookingTableProps) {
 
                                 return (
                                     <TableRow key={item.id}>
+                                        <TableCell className="text-center font-mono text-xs text-muted-foreground">
+                                            {rowNumber}
+                                        </TableCell>
                                         <TableCell>
                                             <div className="font-mono text-sm font-semibold text-foreground">
                                                 {item.booking_number}

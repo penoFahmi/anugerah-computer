@@ -53,4 +53,9 @@ class PosTransaction extends Model
     {
         return $this->hasMany(PosTransactionItem::class);
     }
+
+    public function warranties()
+    {
+        return $this->hasMany(Warranty::class);
+    }
 }

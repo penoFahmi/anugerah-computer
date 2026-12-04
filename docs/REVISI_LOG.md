@@ -4,6 +4,82 @@ Dokumen ini mencatat setiap perubahan, perbaikan bug, penyesuaian logika bisnis,
 
 ---
 
+### [2026-12-05] - Audit & Perbaikan Menyeluruh Kasir POS (`/sales/pos`): Event Flash Struk, Rekomputasi Harga DB, CSS Cetak Termal 80mm & Garansi Laptop POS
+- **Kategori**: Modul Penjualan & Kasir (POS), Integritas Transaksi, Garansi POS & UX
+- **Perubahan yang Dilakukan**:
+  1. **Perbaikan Kritis Struk & Reset Keranjang (`sales/pos/list.tsx`)**:
+     - Mengganti listener `usePage().props.flash?.invoice_data` (yang selalu `undefined` di Inertia v2/v3) dengan `router.on('flash', ...)` agar struk otomatis terbuka, keranjang langsung kosong, dan katalog stok langsung me-refresh pasca checkout.
+  2. **Keamanan & Integritas Backend (`PosController.php`, `PosTransaction.php`, `WarrantyController.php`)**:
+     - Menghitung ulang 100% harga item, subtotal, total, dan validasi `discount <= total` + `paid_amount >= final` langsung dari harga database (`lockForUpdate()`) serta mencegah duplikasi `product_id` dalam 1 transaksi.
+     - Menambahkan `withTrashed()` pada relasi `customer`, `items.product`, dan `items.sparePart` di Riwayat POS Hari Ini agar cetak ulang struk tidak kehilangan nama barang.
+     - Menerbitkan **Kartu Garansi otomatis (`GAR-YYYYMMDD-XXX`)** untuk unit laptop yang memiliki `warranty_days > 0` saat terjual di POS (tercetak di struk & terintegrasi penuh di `/garansi` untuk pelacakan, klaim, dan refund).
+  3. **Tata Ulang UI Kasir Standar Industri & CSS Cetak Termal 80mm (`payment-modal.tsx`, `pos-catalog.tsx`, `pos-cart.tsx`, `sales/pos/list.tsx`, `receipt-modal.tsx`, `app.css`)**:
+     - Memisahkan alur pembayaran ke **`PaymentModal`** khusus (pola Moka/Square/Majoo) dengan pilihan `Tunai/Transfer/QRIS`, **tombol pecahan uang pintar** dinamis sesuai total belanja, kotak kembalian/kurang besar, dan `Enter` langsung selesaikan & cetak struk — sehingga panel keranjang kanan (`PosCart`) kini lega dan tidak pernah terpotong di layar laptop 13–14 inci.
+     - Merapikan toolbar katalog menjadi 1 baris (Cari/Barcode `F1` + Filter Kategori + Toggle tampilan **Grid / Daftar**), menambahkan pill **Omzet Hari Ini** di header POS, thumbnail foto laptop, kode `SKU`, dan badge jumlah item di keranjang (`Nx`).
+     - Menambahkan aturan `@media print` untuk `.print-content` & `.print-hide` di `resources/css/app.css` agar `window.print()` hanya mencetak struk 80mm bersih tanpa sidebar/latar web.
+  4. **Penataan Kepadatan Kartu Halaman Servis & Kanban Full-View (`/services`, `/kanban` — `service-status-tabs.tsx`, `services/list.tsx`, `services/kanban.tsx`, `ServiceOrderController.php`)**:
+     - Mengubah 5 kartu tab status besar menjadi **1 baris Tab Pill tipis** yang mencakup seluruh fase (`Semua`, `Antrean Baru`, `Konfirmasi`, `Disetujui`, `Dikerjakan`, `Selesai`, `Diambil`, `Batal`) sehingga tidak lagi bertumpuk/duplikat dengan 4 Kartu KPI di atasnya, sekaligus menambahkan indikator *active ring* pada Kartu KPI saat difilter.
+     - Menyederhanakan halaman `/kanban` menjadi tampilan bersih *full-canvas* Kanban tanpa header deskripsi, kolom search, maupun filter agar area papan kolom tampil maksimal.
+     - Merapikan tabel **Data Sparepart** (`sparepart-table.tsx`) dan **Katalog Produk** (`product-table.tsx`): menghapus efek blur & toggle mata pada kolom Harga Modal/HPP (langsung tampil jelas khusus Admin) serta mengganti dropdown `⋯` 1-item menjadi 3 tombol ikon aksi langsung (`Edit`, `Stock Opname`/`Detail`, `Hapus`).
+- **Dampak**: Kasir POS kini 100% andal untuk transaksi harian (struk muncul & tercetak bersih 80mm, harga anti-manipulasi, dan penjualan laptop otomatis menerbitkan garansi resmi), serta halaman antrean servis jauh lebih lega dan rapi.
+
+---
+
+### [2026-12-05] - Fitur Refund Garansi Penuh/Parsial (Skenario Langsung di `/garansi` & Tiket `KLAIM GARANSI` Batal di `/services`)
+- **Kategori**: Modul Garansi, Layanan Servis, Akuntansi Cash-Basis & SOP
+- **Perubahan yang Dilakukan**:
+  1. **Skenario A — Refund Langsung dari Modul Garansi (`POST /garansi/{warranty}/refund` — `WarrantyController.php`, `routes/web.php`, `warranty-table.tsx`, `warranty-action-modal.tsx`, `types/warranty.ts`)**:
+     - Menambahkan kalkulasi otomatis `refundable_amount` dari total pembayaran nota servis asal (`DP + Pelunasan − Refund sebelumnya`).
+     - Menambahkan aksi **`Refund Garansi`** (khusus `administrator|pegawai`) di menu `⋯` tabel `/garansi` lengkap dengan preset **`Full 100%`** / **`50%`**, pilihan metode keluar (`Tunai`/`Transfer`/`QRIS`), dan alasan wajib.
+     - Secara atomik mencatat Kas Keluar `TransactionCategory::REFUND` pada tanggal refund dan otomatis menutup permanen kartu garansi (`VOID`) agar tidak dapat diklaim ulang.
+  2. **Skenario B — Refund dari Tiket `KLAIM GARANSI` yang Dibatalkan (`ServiceOrderService.php`, `UpdateServiceOrderRequest.php`, `ServiceOrderController.php`, `service-process-modal.tsx`)**:
+     - Menambahkan helper `extractWarrantyFromComplaint()` & `getRefundableAmountForWarranty()` sehingga tiket klaim garansi (Rp 0) otomatis mewarisi plafon refund dari nota servis asalnya saat masuk `CANCELLED` → `RETURNED`.
+     - Menambahkan kotak cepat **`Tanpa Refund (Rp 0)`** vs **`Refund Full (Rp ...)`** di `ServiceProcessModal` tampilan `CANCELLED` untuk tiket klaim garansi; saat `RETURNED` dengan refund > 0, kartu garansi asal otomatis di-`VOID` (dan otomatis dipulihkan kembali jika transaksi `RETURNED` di-rollback).
+  3. **Dokumentasi SOP (`docs/SOP_ALUR_SERVIS.md`, `docs/PROGRESS_TRACKER.md`)**:
+     - Menambahkan prosedur resmi Refund Garansi ke Tahap 6 SOP Alur Servis dan memperbarui status `WRN-05`.
+- **Dampak**: Toko kini dapat menangani unit kambuh yang diputuskan refund penuh/sebagian dengan 1 klik — laci kasir & Laporan Laba Rugi langsung sinkron tanpa merusak pembukuan nota lama, serta garansi terkunci otomatis.
+
+---
+
+### [2026-12-05] - Perbaikan 6 Bug Alur Bisnis Servis, Penyatuan `ServiceOrderService` & Penyusunan SOP Resmi (`docs/SOP_ALUR_SERVIS.md`)
+- **Kategori**: Modul Layanan Servis, Akuntansi Cash-Basis, Integritas Stok Sparepart & SOP Operasional
+- **Perubahan yang Dilakukan**:
+  1. **Perbaikan Bug Finansial & Akuntansi Cash-Basis (`ServiceOrderService.php`)**:
+     - **Proteksi Metode Bayar DP**: memperbaiki bug dimana metode bayar pelunasan menimpa `payment_method` transaksi DP hari pertama (menjaga akurasi Cek Laci Tunai vs Rekening Bank).
+     - **Cash-Basis pada Pembatalan**: transaksi `REFUND` dan `CHECKING_FEE` kini hanya dibukukan saat unit benar-benar diserahkan kembali (`RETURNED`), bukan saat masih `CANCELLED` (unit masih di toko).
+     - **Auto-Refund Kelebihan Bayar DP saat `TAKEN`**: jika `down_payment > final_cost`, sistem otomatis mencatat selisihnya sebagai Kas Keluar `TransactionCategory::REFUND` agar laci kasir klop dengan Buku Kas.
+     - **Koreksi Durasi Garansi pada Nota `TAKEN`**: Admin kini dapat mengubah masa garansi dari halaman Detail Servis (`/services/{id}`).
+  2. **Integritas Stok Sparepart & Validasi Bisnis (`StoreServiceOrderRequest.php`, `UpdateServiceOrderRequest.php`, `ServiceOrderService.php`)**:
+     - Memperbaiki *false-positive* warning "Stok Minus" pada `attachSparepart()` (hanya memicu warning jika stok aktual `< 0`, bukan saat stok pas `0`).
+     - **Proteksi Fisik Sparepart saat Batal**: memblokir transisi ke `RETURNED` jika masih ada sparepart terpasang di nota (wajib cabut fisik & klik Copot di modal `CANCELLED`), serta otomatis memulihkan stok sparepart terpasang saat nota dihapus (`deleteOrder`).
+     - Menambahkan validasi backend `down_payment <= estimated_cost`, wajib DP jika unit inden dibawa pulang, dan `refund_amount <= down_payment`.
+  3. **Penyatuan *Single Source of Truth* (`ServiceOrderController.php`)**:
+     - Menyatukan `store()`, `update()`, `destroy()`, `attachSparepart()`, dan `detachSparepart()` di `ServiceOrderController` agar memanggil `ServiceOrderService` (menghapus ~450 baris duplikasi kode antara Web & Mobile API), serta memperbaiki hotfix enum `REFUND` & `FINAL_SERVICE` di `show()`.
+  4. **Pembaruan UI, Aturan Tombol & Dokumen SOP (`service-table.tsx`, `service-form-modal.tsx`, `service-process-modal.tsx`, `detail.tsx`, `docs/SOP_ALUR_SERVIS.md`)**:
+     - **Fix Sisa Pembayaran pada Status `Sudah Diambil` (`taken`)**: `ServiceOrderController::index()` kini mengirim `remaining = 0` & `is_paid = true` untuk status `taken`, dan `service-table.tsx` menampilkan badge hijau **`LUNAS`** (serta **`Selesai Batal`** untuk `returned` dan baris `Refund DP` bila ada), menghapus tampilan palsu *"Sisa: Rp ..."*.
+     - **Hierarki Tombol Utama = Simpan Biasa (Non-WA) & Rule of 2 + `⋯`**: pada `ServiceFormModal` dan seluruh tahapan `ServiceProcessModal`, tombol Primary selalu aksi simpan/proses biasa (`Simpan`, `Lanjut Konfirmasi`, `Mulai Kerjakan`, `Selesai`, `Serahkan (Lunas)`, `Kembalikan Unit`), sedangkan kirim WA diposisikan sebagai tombol sekunder (`outline`). Dropdown `⋯` hanya dipakai saat aksi ≥ 3 (pada mode *Fast-Track* dan status `taken`/`returned` yang hanya punya 2 aksi, tombol ditampilkan langsung tanpa `⋯`).
+     - Menambahkan panel peringatan & tombol **Copot** sparepart langsung pada tampilan `CANCELLED` di `ServiceProcessModal` (menonaktifkan tombol `Kembalikan` hingga sparepart dicopot), metode bayar untuk pengembalian kelebihan DP, serta menyusun dokumen resmi **`docs/SOP_ALUR_SERVIS.md`**.
+- **Dampak**: Alur bisnis servis kini bebas selisih laci kasir, bebas kebocoran stok sparepart pada servis batal, tersinkronisasi 100% antara Web dan Mobile API, serta memiliki pedoman SOP operasional tertulis.
+
+---
+
+### [2026-12-04] - Alur *Fast-Track* Servis Aman (*Two-Step Financial Gate*), Penunjukan Teknisi & Standarisasi Form Servis
+- **Kategori**: Modul Layanan Servis, Kanban, Integritas Operasional & Standarisasi UI/UX
+- **Perubahan yang Dilakukan**:
+  1. **State Machine *Fast-Track* + *Two-Step Financial Gate* (`UpdateServiceOrderRequest.php`, `ServiceOrderController.php`, `ServiceOrderService.php`)**:
+     - Mengizinkan staf (`pegawai`/`teknisi`) melakukan **Forward Fast-Track** di Zona Operasional (`waiting_checking` / `waiting_approval` / `approved` → langsung ke `in_progress` atau `completed`), sambil tetap memproteksi Zona Gerbang Keuangan (`taken` wajib melewati `completed`) agar pelunasan kas, potongan stok sparepart, dan penerbitan garansi tetap aman.
+     - Menambahkan field **`technician_id`** pada validasi & proses update agar Admin/Pegawai depan dapat menunjuk teknisi pengerja yang sebenarnya (tidak lagi salah menimpa `technician_id` dengan akun Admin), auto-fallback `final_cost` dari `estimated_cost` saat masuk `completed`, serta sinkronisasi otomatis `is_unit_left_at_store = true` saat loncat ke `completed`.
+  2. **Mode *Fast-Track Selesai* & *Smart Drag-to-Complete* (`service-process-modal.tsx`, `kanban-board.tsx`, `services/kanban.tsx`, `services/list.tsx`)**:
+     - Menambahkan pintasan **"Langsung Selesai"** (dan *"Setuju & Mulai Kerjakan"* di `waiting_approval`) pada `ServiceProcessModal` sehingga admin cukup 1 kali buka modal untuk memverifikasi **Teknisi Pengerja**, **Sparepart Terpakai**, **Biaya Akhir**, dan **Catatan Tindakan** lalu klik `Selesai & WA` / `Selesai (Tanpa WA)`.
+     - Mengaktifkan **Smart Drag-to-Complete** di Kanban (`/kanban`): men-drag kartu dari kolom awal langsung ke `Selesai (Siap Diambil)` kini otomatis membuka modal dalam mode *Fast-Track Selesai*.
+  3. **Standarisasi Penuh 3 Form Servis & Perbaikan Halaman Detail Servis (`service-process-modal.tsx`, `service-form-modal.tsx`, `service-detail-form.tsx`, `services/detail.tsx`, `ServiceOrderController::show`)**:
+     - Menghapus kartu gelap keras `bg-slate-900 text-slate-100` pada tampilan `completed`/`cancelled` di `ServiceProcessModal`, menggantinya dengan kartu semantik `bg-muted/40 border text-foreground` yang konsisten di Light & Dark Mode.
+     - Menghilangkan seluruh font mikroskopis (`text-[9px]`, `text-[10px]`, `text-[11px]`) menjadi minimal `text-xs` (label/badge) dan `text-sm` + tinggi `h-9` (input), menambahkan dropdown **Teknisi Pengerja** di `ServiceDetailForm`, serta menghapus duplikasi fungsi format Rupiah di `ServiceFormModal`.
+     - **Perbaikan Halaman Detail Servis (`/services/{id}`)**: memperbaiki link Cetak Nota PDF yang sebelumnya 404 (mengarah ke `/services/{id}/print-receipt` dinamis 80mm), memperbaiki kalkulasi Ringkasan Keuangan pada status `taken` (*Sudah Lunas*) & `cancelled`/`returned` (*Biaya Cek & Refund DP*), memuat & menampilkan panel **Sparepart Terpasang** (dengan aksi pasang/copot langsung), **Riwayat Transaksi Kas**, **Kartu Garansi**, **Jejak Petugas** (`Diterima`, `Teknisi`, `Diserahkan`), header `<Heading />` + tombol Kembali, serta normalisasi nomor WhatsApp & tombol **Live Chat WA**.
+- **Dampak**: Admin tidak lagi perlu klik buka-tutup modal 3–4 kali saat teknisi lupa update progres di bengkel, pelaporan kinerja teknisi & stok sparepart tetap 100% akurat, dan seluruh form servis kini selaras dengan `STANDAR_UI_UX.md`.
+
+---
+
 ### [2026-12-04] - Penyempurnaan Menyeluruh Modul Transaksi & Penjualan (`/sales/pos`, `/sales/trade-in`, `/sales/online`) + Booking Online Katalog Publik (`/katalog`)
 - **Kategori**: Modul Penjualan & Kasir (POS), Trade-In, Pesanan Daring (`POS-05`), Booking Publik (`POS-06`) & RBAC
 - **Perubahan yang Dilakukan**:
@@ -20,7 +96,10 @@ Dokumen ini mencatat setiap perubahan, perbaikan bug, penyesuaian logika bisnis,
      - Menambahkan **4 Kartu KPI klik-filter**, perbaikan badge status enum (`pending`/`confirmed`/`success`/`cancelled`), indikator kedaluwarsa, pencarian HP ternormalisasi, dan pintasan Chat WA langsung ke pemesan.
   4. **Formulir Booking Online Katalog Publik (`POS-06` — `LandingController::bookProduct`, `booking-modal.tsx`, `product-card.tsx`, `product-list.tsx`, `catalog.tsx`, `welcome.tsx`)**:
      - Menambahkan endpoint publik `POST /katalog/book` (`throttle:10,1`) dengan `Product::lockForUpdate()` yang memvalidasi status `ready`, menerbitkan nomor `BKG-YYYYMMDD-XXX`, menahan unit selama 24 jam (`status = booked`), dan menormalisasi nomor WhatsApp pelanggan.
-     - Membangun **`BookingModal`** pada `/katalog` dan beranda (`/`) dengan preview unit, info hold 24 jam, tampilan **Booking Berhasil** beserta tombol salin kode booking & tombol **Konfirmasi via WhatsApp Toko** (pre-filled pesan otomatis), label status bahasa Indonesia (`Tersedia`, `Di-Booking`, `Terjual`), serta mengaktifkan `useFlashToast()` pada halaman publik.
+     - Membangun **`BookingModal`** pada `/katalog` dan beranda (`/`) dengan gaya kaca gelap selaras `TestimonialSection` (`AnimatePresence` + `backdrop-blur-2xl`), preview unit, info hold 24 jam, tampilan **Booking Berhasil** beserta tombol salin kode booking & tombol **Konfirmasi via WhatsApp Toko** (pre-filled pesan otomatis), label status bahasa Indonesia (`Tersedia`, `Di-Booking`, `Terjual`), serta mengaktifkan `useFlashToast()` pada halaman publik.
+  5. **Penyelarasan UI/UX Standar Global (`sales/pos/list.tsx`, `pos-catalog.tsx`, `pos-cart.tsx`, `trade-in-table.tsx`, `online-booking-table.tsx`, `trade-in-form-modal.tsx`)**:
+     - Menyelaraskan Kasir POS (`/sales/pos`) ke layout standar `p-4 md:p-6` dengan `<Heading />`, tombol header `Riwayat Hari Ini`, dua panel kartu `rounded-xl border bg-card` proporsional (memperbaiki overflow lebar 65% + 37%), mengganti warna biru keras `bg-blue-600` & header gelap `bg-slate-900` dengan token tema semantik (`primary`, `muted`, `card`) agar konsisten di Light & Dark Mode.
+     - Menambahkan kolom **`No`** standar pada `TradeInTable` dan `OnlineBookingTable`, serta menyelaraskan token warna header/footer `TradeInFormModal`.
 - **Dampak**: Seluruh modul web operasional (Servis, Kanban, Garansi, POS, Trade-In, Booking Online Publik & Admin, Inventaris, Keuangan, CRM, Pegawai, WA Gateway, Testimoni, Log AI, dan Arsip Data) kini 100% terintegrasi dari hulu ke hilir.
 
 ---

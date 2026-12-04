@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { KanbanCard } from '@/components/services/kanban-card';
 import { ServiceProcessModal } from '@/components/services/service-process-modal';
 import { Badge } from '@/components/ui/badge';
-import type { ServiceListItem } from '@/types/service';
+import type { ServiceListItem, TechnicianOption } from '@/types/service';
 
 const COLUMNS = [
     { 
@@ -58,11 +58,17 @@ const COLUMNS = [
 interface KanbanBoardProps {
     services: ServiceListItem[];
     available_spare_parts?: any[];
+    technicians?: TechnicianOption[];
 }
 
-export function KanbanBoard({ services, available_spare_parts }: KanbanBoardProps) {
+export function KanbanBoard({
+    services,
+    available_spare_parts,
+    technicians = [],
+}: KanbanBoardProps) {
     const [boardData, setBoardData] = useState<ServiceListItem[]>(services);
     const [selectedService, setSelectedService] = useState<ServiceListItem | null>(null);
+    const [modalMode, setModalMode] = useState<'default' | 'fast_track_complete'>('default');
 
     useEffect(() => {
         setBoardData(services);
@@ -87,9 +93,18 @@ export function KanbanBoard({ services, available_spare_parts }: KanbanBoardProp
 
         if (!draggedService) return;
 
-        // Blokir geser otomatis jika ke status krusial/terminal, arahkan user untuk mengisi form (menghindari bypass validasi)
-        if (['completed', 'taken', 'cancelled'].includes(newStatus)) {
-            toast.info('Silakan klik kartu dan isi form operasional secara manual untuk mengubah ke status ini.');
+        // Smart Drag-to-Complete: jika di-drag ke kolom "Selesai (Siap Diambil)", langsung buka Mode Cepat (Fast-Track)
+        if (newStatus === 'completed') {
+            toast.info('Lengkapi teknisi, sparepart & biaya akhir untuk menandai unit Selesai.');
+            setModalMode('fast_track_complete');
+            setSelectedService(draggedService);
+            return;
+        }
+
+        // Blokir geser otomatis jika ke status krusial/terminal lain, arahkan ke modal
+        if (['taken', 'cancelled'].includes(newStatus)) {
+            toast.info('Silakan konfirmasi detail di form operasional untuk mengubah ke status ini.');
+            setModalMode('default');
             setSelectedService(draggedService);
             return;
         }
@@ -198,7 +213,10 @@ export function KanbanBoard({ services, available_spare_parts }: KanbanBoardProp
                                                     key={service.id}
                                                     service={service}
                                                     index={index}
-                                                    onClick={() => setSelectedService(service)}
+                                                    onClick={() => {
+                                                        setModalMode('default');
+                                                        setSelectedService(service);
+                                                    }}
                                                 />
                                             ))}
                                             {provided.placeholder}
@@ -212,11 +230,16 @@ export function KanbanBoard({ services, available_spare_parts }: KanbanBoardProp
                 </div>
             </DragDropContext>
 
-            <ServiceProcessModal 
-                isOpen={!!selectedService} 
-                onClose={() => setSelectedService(null)} 
-                service={selectedService} 
+            <ServiceProcessModal
+                isOpen={!!selectedService}
+                onClose={() => {
+                    setSelectedService(null);
+                    setModalMode('default');
+                }}
+                service={selectedService}
                 available_spare_parts={available_spare_parts}
+                technicians={technicians}
+                initialMode={modalMode}
             />
         </div>
     );

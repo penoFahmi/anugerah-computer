@@ -1,9 +1,6 @@
 import { useForm } from '@inertiajs/react';
 import { AlertCircle, Banknote, CreditCard, Loader2, QrCode, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
-import { formatNumberWithDots, getCleanNumber } from '@/utils/currency';
-import { formatIndonesianPhone } from '@/lib/utils';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -11,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { formatIndonesianPhone } from '@/lib/utils';
 
 interface Customer {
     id: number;
@@ -139,12 +137,12 @@ export function TradeInFormModal({ isOpen, onClose }: Props) {
             <DialogContent className="flex max-h-[95vh] flex-col overflow-hidden rounded-xl border-border p-0 shadow-xl sm:max-w-[850px]">
                 <form onSubmit={handleSubmit} className="flex h-full flex-col overflow-hidden">
                     {/* Header Formal */}
-                    <div className="shrink-0 border-b border-border bg-slate-50 dark:bg-slate-900/50 p-6">
+                    <div className="shrink-0 border-b border-border bg-muted/40 p-6">
                         <DialogHeader>
-                            <DialogTitle className="text-xl font-bold tracking-tight text-foreground">
+                            <DialogTitle className="text-lg font-bold tracking-tight text-foreground">
                                 Pencatatan Pembelian Barang Bekas
                             </DialogTitle>
-                            <DialogDescription className="text-sm mt-1">
+                            <DialogDescription className="mt-1 text-xs">
                                 Sistem akan mendeteksi otomatis data pelanggan jika nomor telepon sudah terdaftar.
                             </DialogDescription>
                         </DialogHeader>
@@ -287,12 +285,19 @@ export function TradeInFormModal({ isOpen, onClose }: Props) {
                     </div>
 
                     {/* Footer Dialog */}
-                    <div className="flex shrink-0 justify-end gap-3 border-t border-border bg-slate-50 dark:bg-slate-900/50 p-5">
-                        <Button type="button" variant="outline" onClick={onClose} disabled={processing} className="min-w-[100px] border-slate-300">
+                    <div className="flex shrink-0 justify-end gap-2 border-t border-border bg-muted/30 p-4 px-6">
+                        <Button type="button" variant="outline" onClick={onClose} disabled={processing}>
                             Batal
                         </Button>
-                        <Button type="submit" disabled={processing} className="min-w-[160px] font-semibold tracking-wide">
-                            {processing ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Memproses...</> : 'Simpan Transaksi'}
+                        <Button type="submit" disabled={processing}>
+                            {processing ? (
+                                <>
+                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                    Memproses...
+                                </>
+                            ) : (
+                                'Simpan Transaksi'
+                            )}
                         </Button>
                     </div>
                 </form>

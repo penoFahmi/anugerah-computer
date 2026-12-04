@@ -1,5 +1,5 @@
-import { router } from '@inertiajs/react';
-import { Ban, FileText, MoreHorizontal, ShieldAlert } from 'lucide-react';
+import { router, usePage } from '@inertiajs/react';
+import { Ban, Banknote, FileText, MoreHorizontal, ShieldAlert } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,13 +30,16 @@ import type { PaginatedWarranties, WarrantyListItem } from '@/types/warranty';
 
 interface WarrantyTableProps {
     warranties: PaginatedWarranties;
-    onActionClick: (warranty: WarrantyListItem, type: 'claim' | 'void') => void;
+    onActionClick: (warranty: WarrantyListItem, type: 'claim' | 'refund' | 'void') => void;
 }
 
 export function WarrantyTable({
     warranties,
     onActionClick,
 }: WarrantyTableProps) {
+    const { auth } = usePage<any>().props;
+    const roles: string[] = auth?.user?.roles ?? [];
+    const canRefund = roles.includes('administrator') || roles.includes('pegawai');
     const renderStatusBadge = (status: string, claimCount: number) => {
         const claimBadge =
             claimCount > 0 ? (
@@ -237,6 +240,17 @@ export function WarrantyTable({
                                                                         <FileText className="mr-2 h-4 w-4 text-muted-foreground" />
                                                                         <span>Lacak Nota Servis</span>
                                                                     </DropdownMenuItem>
+                                                                    {canRefund && (item.refundable_amount ?? 0) > 0 && (
+                                                                        <DropdownMenuItem
+                                                                            className="cursor-pointer text-amber-700 focus:bg-amber-50 focus:text-amber-800 dark:text-amber-400 dark:focus:bg-amber-950/40"
+                                                                            onClick={() =>
+                                                                                onActionClick(item, 'refund')
+                                                                            }
+                                                                        >
+                                                                            <Banknote className="mr-2 h-4 w-4" />
+                                                                            <span>Refund Garansi</span>
+                                                                        </DropdownMenuItem>
+                                                                    )}
                                                                     <DropdownMenuSeparator />
                                                                     <DropdownMenuItem
                                                                         onClick={() =>

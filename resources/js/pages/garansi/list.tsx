@@ -25,7 +25,7 @@ export default function WarrantiesIndex({ warranties, summary, filters }: Warran
     const { flash } = usePage<any>().props;
 
     const [selectedWarranty, setSelectedWarranty] = useState<WarrantyListItem | null>(null);
-    const [actionType, setActionType] = useState<'claim' | 'void' | null>(null);
+    const [actionType, setActionType] = useState<'claim' | 'refund' | 'void' | null>(null);
 
     const [filterState, setFilterState] = useState({
         search: filters.search ?? '',
@@ -74,7 +74,7 @@ export default function WarrantiesIndex({ warranties, summary, filters }: Warran
         router.get('/garansi', {}, { preserveState: true, replace: true });
     };
 
-    const openModal = (warranty: WarrantyListItem, type: 'claim' | 'void') => {
+    const openModal = (warranty: WarrantyListItem, type: 'claim' | 'refund' | 'void') => {
         setSelectedWarranty(warranty);
         setActionType(type);
     };

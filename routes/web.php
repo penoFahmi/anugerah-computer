@@ -103,6 +103,9 @@ Route::middleware(['auth', 'verified', 'is_active'])->group(function () {
         ->parameters(['garansi' => 'warranty'])
         ->only(['index', 'update']);
     Route::post('/garansi/{warranty}/claim', [WarrantyController::class, 'claim'])->name('garansi.claim');
+    Route::post('/garansi/{warranty}/refund', [WarrantyController::class, 'refund'])
+        ->middleware('role:administrator|pegawai')
+        ->name('garansi.refund');
 
     // Modul Pelanggan / CRM (Administrator & Pegawai)
     Route::middleware('role:administrator|pegawai')->group(function () {

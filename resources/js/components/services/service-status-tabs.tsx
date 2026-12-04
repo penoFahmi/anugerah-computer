@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle, Clock, ListTodo, Wrench } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import type { ServiceSummary } from '@/types/service';
 
 interface ServiceStatusTabsProps {
@@ -8,102 +8,102 @@ interface ServiceStatusTabsProps {
 }
 
 export function ServiceStatusTabs({ status, counts, onStatusChange }: ServiceStatusTabsProps) {
+    const cancelledTotal = (counts?.cancelled ?? 0) + (counts?.returned ?? 0);
+
     const tabs = [
         {
             value: 'all',
             label: 'Semua',
-            desc: 'Tampilkan semua',
             count: counts?.all,
-            icon: ListTodo,
-            activeClass: 'border-slate-800 bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900',
-            inactiveClass: 'border-border bg-card text-foreground hover:bg-muted/60',
-            iconClass: 'text-muted-foreground',
+            dotClass: 'bg-muted-foreground',
         },
         {
             value: 'waiting_checking',
             label: 'Antrean Baru',
-            desc: 'Belum dicek',
             count: counts?.waiting_checking,
-            icon: AlertCircle,
-            activeClass: 'border-pink-500 bg-pink-50 text-pink-700 dark:bg-pink-950/40 dark:text-pink-300 dark:border-pink-700',
-            inactiveClass: 'border-border bg-card text-foreground hover:bg-pink-50/50 dark:hover:bg-pink-950/20',
-            iconClass: 'text-pink-500',
+            dotClass: 'bg-pink-500',
         },
         {
             value: 'waiting_approval',
             label: 'Konfirmasi',
-            desc: 'Tunggu balasan WA',
             count: counts?.waiting_approval,
-            icon: Clock,
-            activeClass: 'border-orange-500 bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-700',
-            inactiveClass: 'border-border bg-card text-foreground hover:bg-orange-50/50 dark:hover:bg-orange-950/20',
-            iconClass: 'text-orange-500',
+            dotClass: 'bg-amber-500',
+        },
+        {
+            value: 'approved',
+            label: 'Disetujui',
+            count: counts?.approved,
+            dotClass: 'bg-teal-500',
         },
         {
             value: 'in_progress',
             label: 'Dikerjakan',
-            desc: 'Sedang dieksekusi',
             count: counts?.in_progress,
-            icon: Wrench,
-            activeClass: 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-700',
-            inactiveClass: 'border-border bg-card text-foreground hover:bg-blue-50/50 dark:hover:bg-blue-950/20',
-            iconClass: 'text-blue-500',
+            dotClass: 'bg-blue-500',
         },
         {
             value: 'completed',
             label: 'Selesai',
-            desc: 'Siap diambil/bayar',
             count: counts?.completed,
-            icon: CheckCircle,
-            activeClass: 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-700',
-            inactiveClass: 'border-border bg-card text-foreground hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20',
-            iconClass: 'text-emerald-500',
+            dotClass: 'bg-emerald-500',
+        },
+        {
+            value: 'taken',
+            label: 'Diambil',
+            count: counts?.taken,
+            dotClass: 'bg-slate-500',
+        },
+        {
+            value: 'cancelled_all',
+            label: 'Batal',
+            count: cancelledTotal,
+            dotClass: 'bg-rose-500',
         },
     ];
 
     return (
-        <div className="grid h-auto w-full grid-cols-2 gap-2 sm:gap-3 md:grid-cols-5">
-            {tabs.map((tab) => {
-                const isActive = status === tab.value;
-                const Icon = tab.icon;
-                return (
-                    <button
-                        key={tab.value}
-                        type="button"
-                        onClick={() => onStatusChange(tab.value)}
-                        className={`flex flex-col items-start justify-start rounded-lg border p-3 text-left transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                            isActive
-                                ? `${tab.activeClass} shadow-sm ring-1 ring-ring/50`
-                                : `${tab.inactiveClass} shadow-xs`
-                        }`}
-                    >
-                        <div className="flex w-full items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 text-sm font-bold">
-                                <Icon className={`h-4 w-4 ${isActive ? 'text-current' : tab.iconClass}`} />
-                                <span className="truncate">{tab.label}</span>
-                            </div>
+        <div className="custom-scrollbar w-full overflow-x-auto">
+            <div className="inline-flex min-w-full items-center gap-1 rounded-xl border bg-muted/40 p-1 sm:min-w-0">
+                {tabs.map((tab) => {
+                    const isActive =
+                        status === tab.value ||
+                        (tab.value === 'cancelled_all' &&
+                            (status === 'cancelled' || status === 'returned'));
+
+                    return (
+                        <button
+                            key={tab.value}
+                            type="button"
+                            onClick={() => onStatusChange(tab.value)}
+                            className={cn(
+                                'inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                isActive
+                                    ? 'bg-background text-foreground shadow-xs ring-1 ring-border'
+                                    : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
+                            )}
+                        >
+                            {tab.value !== 'all' && (
+                                <span
+                                    className={cn('h-2 w-2 shrink-0 rounded-full', tab.dotClass)}
+                                />
+                            )}
+                            <span>{tab.label}</span>
                             {typeof tab.count === 'number' && (
                                 <span
-                                    className={`rounded-full px-2 py-0.5 font-mono text-xs font-semibold ${
+                                    className={cn(
+                                        'rounded-md px-1.5 py-0.5 font-mono text-xs leading-none font-semibold',
                                         isActive
-                                            ? 'bg-black/10 text-current dark:bg-white/15'
-                                            : 'bg-muted text-foreground'
-                                    }`}
+                                            ? 'bg-primary/10 text-primary'
+                                            : 'bg-muted text-muted-foreground',
+                                    )}
                                 >
                                     {tab.count}
                                 </span>
                             )}
-                        </div>
-                        <span
-                            className={`mt-1 text-xs leading-tight font-medium ${
-                                isActive ? 'opacity-90' : 'text-muted-foreground'
-                            }`}
-                        >
-                            {tab.desc}
-                        </span>
-                    </button>
-                );
-            })}
+                        </button>
+                    );
+                })}
+            </div>
         </div>
     );
 }

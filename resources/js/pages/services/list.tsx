@@ -136,11 +136,15 @@ export default function ServicesIndex({
                 {summary && (
                     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         <Card
-                            className="cursor-pointer transition-colors hover:border-primary/40"
+                            className={`cursor-pointer transition-colors hover:border-primary/40 ${
+                                !filters.status && !filters.date
+                                    ? 'border-primary/40 ring-1 ring-primary/20'
+                                    : ''
+                            }`}
                             onClick={() => handleQuickFilter({})}
                         >
                             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                <CardTitle className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                                <CardTitle className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
                                     Unit di Toko
                                 </CardTitle>
                                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400">
@@ -158,11 +162,15 @@ export default function ServicesIndex({
                         </Card>
 
                         <Card
-                            className="cursor-pointer transition-colors hover:border-blue-400"
+                            className={`cursor-pointer transition-colors hover:border-blue-400 ${
+                                filters.status === 'in_progress'
+                                    ? 'border-blue-400 ring-1 ring-blue-400/30'
+                                    : ''
+                            }`}
                             onClick={() => handleQuickFilter({ status: 'in_progress' })}
                         >
                             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                <CardTitle className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                                <CardTitle className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
                                     Sedang Dikerjakan
                                 </CardTitle>
                                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-100 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-400">
@@ -180,11 +188,15 @@ export default function ServicesIndex({
                         </Card>
 
                         <Card
-                            className="cursor-pointer transition-colors hover:border-emerald-400"
+                            className={`cursor-pointer transition-colors hover:border-emerald-400 ${
+                                filters.status === 'completed'
+                                    ? 'border-emerald-400 ring-1 ring-emerald-400/30'
+                                    : ''
+                            }`}
                             onClick={() => handleQuickFilter({ status: 'completed' })}
                         >
                             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                <CardTitle className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                                <CardTitle className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
                                     Siap Diambil
                                 </CardTitle>
                                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400">
@@ -202,7 +214,11 @@ export default function ServicesIndex({
                         </Card>
 
                         <Card
-                            className="cursor-pointer transition-colors hover:border-amber-400"
+                            className={`cursor-pointer transition-colors hover:border-amber-400 ${
+                                filters.date === 'overdue'
+                                    ? 'border-amber-400 ring-1 ring-amber-400/30'
+                                    : ''
+                            }`}
                             onClick={() => handleQuickFilter({ date: 'overdue' })}
                         >
                             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -285,6 +301,7 @@ export default function ServicesIndex({
                 onClose={() => setSelectedServiceToProcess(null)}
                 service={selectedServiceToProcess}
                 available_spare_parts={available_spare_parts}
+                technicians={technicians}
             />
             <ServiceAlert
                 open={Boolean(selectedServiceToDelete)}

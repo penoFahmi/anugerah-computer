@@ -18,15 +18,15 @@ enum ServiceStatus: string
      */
     public function label(): string
     {
-        return match($this) {
+        return match ($this) {
             self::WAITING_CHECKING => 'Menunggu Dicek',
             self::WAITING_APPROVAL => 'Menunggu Konfirmasi',
             self::APPROVED => 'Disetujui',
             self::CANCELLED => 'Dibatalkan',
             self::IN_PROGRESS => 'Sedang Diperbaiki',
             self::COMPLETED => 'Selesai',
-            self::TAKEN => 'Sudah Diambil (Sukses)',
-            self::RETURNED => 'Dikembalikan (Batal)',
+            self::TAKEN => 'Sudah Diambil',
+            self::RETURNED => 'Dikembalikan',
         };
     }
 }

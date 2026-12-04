@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Enums\ServiceStatus;
+use App\Services\ServiceOrderService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -43,6 +44,7 @@ class UpdateServiceOrderRequest extends FormRequest
                     }
                 },
             ],
+            'technician_id' => ['nullable', 'integer', 'exists:users,id'],
             'technician_notes' => ['nullable', 'string', 'max:2000'],
             'warranty_days' => ['nullable', 'integer', 'min:0', 'max:365'],
             'payment_method' => ['nullable', 'string', 'in:cash,transfer,qris'],
@@ -81,28 +83,90 @@ class UpdateServiceOrderRequest extends FormRequest
                 $oldStatus = $serviceOrder->status->value;
                 $newStatus = $this->input('status');
 
+                // SOP 4.2: Proteksi Fisik Sparepart — Dilarang mengembalikan unit batal (RETURNED)
+                // jika masih ada sparepart terpasang di nota (wajib cabut fisik & hapus dari daftar).
+                if ($newStatus === ServiceStatus::RETURNED->value && $serviceOrder->spareParts()->exists()) {
+                    $count = $serviceOrder->spareParts()->count();
+                    $msg = "Masih ada {$count} sparepart terpasang pada nota ini. Cabut sparepart dari unit fisik lalu hapus dari daftar sparepart sebelum mengembalikan unit ke pelanggan.";
+                    $validator->errors()->add('status', $msg);
+                    session()->flash('toast', [
+                        'type' => 'error',
+                        'message' => $msg,
+                    ]);
+
+                    return;
+                }
+
+                // SOP 5.2: Refund saat pengembalian unit batal tidak boleh melebihi DP awal
+                // (atau total bayar nota asal jika ini adalah tiket KLAIM GARANSI)
+                if ($newStatus === ServiceStatus::RETURNED->value) {
+                    $dp = (float) $this->input('down_payment', $serviceOrder->down_payment ?? 0);
+                    $refund = (float) $this->input('refund_amount', 0);
+                    $linkedWarranty = ServiceOrderService::extractWarrantyFromComplaint($serviceOrder->complaint);
+                    $maxRefund = $linkedWarranty
+                        ? max($dp, ServiceOrderService::getRefundableAmountForWarranty($linkedWarranty))
+                        : $dp;
+
+                    if ($refund > $maxRefund) {
+                        $msg = $linkedWarranty
+                            ? 'Nominal refund garansi tidak boleh melebihi total pembayaran nota servis asal (Maks: Rp '.number_format($maxRefund, 0, ',', '.').').'
+                            : 'Nominal pengembalian dana (Refund) tidak boleh melebihi Uang Muka (DP) yang dibayarkan.';
+                        $validator->errors()->add('refund_amount', $msg);
+                        session()->flash('toast', [
+                            'type' => 'error',
+                            'message' => $msg,
+                        ]);
+
+                        return;
+                    }
+                }
+
                 // Jika status berubah dan user BUKAN administrator, jalankan validasi strict
                 if ($oldStatus !== $newStatus && ! $user->hasRole('administrator')) {
                     $isValidTransition = false;
 
+                    // Zona Operasional (waiting_checking -> completed): izinkan Forward Fast-Track.
+                    // Zona Gerbang Keuangan (completed -> taken): tetap wajib melewati completed (Two-Step Financial Gate).
                     switch ($oldStatus) {
                         case ServiceStatus::WAITING_CHECKING->value:
-                            if (in_array($newStatus, [ServiceStatus::WAITING_APPROVAL->value, ServiceStatus::CANCELLED->value, ServiceStatus::RETURNED->value])) {
+                            if (in_array($newStatus, [
+                                ServiceStatus::WAITING_APPROVAL->value,
+                                ServiceStatus::APPROVED->value,
+                                ServiceStatus::IN_PROGRESS->value,
+                                ServiceStatus::COMPLETED->value,
+                                ServiceStatus::CANCELLED->value,
+                                ServiceStatus::RETURNED->value,
+                            ])) {
                                 $isValidTransition = true;
                             }
                             break;
                         case ServiceStatus::WAITING_APPROVAL->value:
-                            if (in_array($newStatus, [ServiceStatus::APPROVED->value, ServiceStatus::CANCELLED->value, ServiceStatus::RETURNED->value])) {
+                            if (in_array($newStatus, [
+                                ServiceStatus::APPROVED->value,
+                                ServiceStatus::IN_PROGRESS->value,
+                                ServiceStatus::COMPLETED->value,
+                                ServiceStatus::CANCELLED->value,
+                                ServiceStatus::RETURNED->value,
+                            ])) {
                                 $isValidTransition = true;
                             }
                             break;
                         case ServiceStatus::APPROVED->value:
-                            if (in_array($newStatus, [ServiceStatus::IN_PROGRESS->value, ServiceStatus::CANCELLED->value, ServiceStatus::RETURNED->value])) {
+                            if (in_array($newStatus, [
+                                ServiceStatus::IN_PROGRESS->value,
+                                ServiceStatus::COMPLETED->value,
+                                ServiceStatus::CANCELLED->value,
+                                ServiceStatus::RETURNED->value,
+                            ])) {
                                 $isValidTransition = true;
                             }
                             break;
                         case ServiceStatus::IN_PROGRESS->value:
-                            if (in_array($newStatus, [ServiceStatus::COMPLETED->value, ServiceStatus::CANCELLED->value, ServiceStatus::RETURNED->value])) {
+                            if (in_array($newStatus, [
+                                ServiceStatus::COMPLETED->value,
+                                ServiceStatus::CANCELLED->value,
+                                ServiceStatus::RETURNED->value,
+                            ])) {
                                 $isValidTransition = true;
                             }
                             break;

@@ -1,9 +1,10 @@
-import { Head, router, usePage } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import axios from 'axios';
-import { History, Printer } from 'lucide-react';
+import { History, Printer, TrendingUp } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
+import { PaymentModal } from '@/components/sales/pos/payment-modal';
 import { PosCart } from '@/components/sales/pos/pos-cart';
 import { PosCatalog } from '@/components/sales/pos/pos-catalog';
 import { ReceiptModal } from '@/components/sales/pos/receipt-modal';
@@ -16,6 +17,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import Heading from '@/components/ui/heading';
 import AppLayout from '@/layouts/app-layout';
 import type {
     CartItem,
@@ -25,12 +27,7 @@ import type {
     PosSparepart,
 } from '@/types/pos';
 
-export default function PosIndex({
-    todayTransactions = [],
-    storeInfo,
-}: PosPageProps) {
-    const { flash } = usePage<any>().props;
-
+export default function PosIndex({ todayTransactions = [], storeInfo }: PosPageProps) {
     const [searchQuery, setSearchQuery] = useState('');
     const [refreshKey, setRefreshKey] = useState(0);
     const [cart, setCart] = useState<CartItem[]>([]);
@@ -44,6 +41,7 @@ export default function PosIndex({
     } | null>(null);
     const [processing, setProcessing] = useState(false);
 
+    const [isPaymentOpen, setIsPaymentOpen] = useState(false);
     const [receiptData, setReceiptData] = useState<PosInvoiceData | null>(null);
     const [isReceiptOpen, setIsReceiptOpen] = useState(false);
     const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -56,42 +54,57 @@ export default function PosIndex({
         () => cart.reduce((sum, item) => sum + item.price * item.quantity, 0),
         [cart],
     );
+    const totalItems = useMemo(
+        () => cart.reduce((sum, item) => sum + item.quantity, 0),
+        [cart],
+    );
     const finalAmount = Math.max(0, totalAmount - discount);
     const change = Math.max(0, paidAmount - finalAmount);
     const isPaymentValid = paidAmount >= finalAmount && cart.length > 0;
 
-    // Otomatis samakan nominal bayar jika non-tunai (Transfer/QRIS) dan total berubah
+    const todayRevenue = useMemo(
+        () => todayTransactions.reduce((sum, tx) => sum + Number(tx.final_amount || 0), 0),
+        [todayTransactions],
+    );
+
+    // Clamp diskon otomatis & reset saat keranjang kosong
+    useEffect(() => {
+        if (cart.length === 0) {
+            if (discount !== 0) setDiscount(0);
+            if (paidAmount !== 0) setPaidAmount(0);
+        } else if (discount > totalAmount) {
+            setDiscount(totalAmount);
+        }
+    }, [cart.length, totalAmount, discount, paidAmount]);
+
+    // Samakan nominal bayar otomatis untuk metode non-tunai (Transfer/QRIS)
     useEffect(() => {
         if (paymentMethod !== 'cash') {
             setPaidAmount(finalAmount);
         }
     }, [finalAmount, paymentMethod]);
 
-    // Menangani Flash Message dan Data Invoice
+    // Dengarkan event flash Inertia untuk menampilkan Struk & refresh katalog pasca checkout
     useEffect(() => {
-        if (flash?.invoice_data) {
-            setReceiptData(flash.invoice_data);
-            setIsReceiptOpen(true);
-            setCart([]);
-            setDiscount(0);
-            setPaidAmount(0);
-            setPaymentMethod('cash');
-            setSelectedCustomer(null);
-            setSearchQuery('');
-            // Refresh stok & hilangkan laptop terjual dari katalog POS
-            setRefreshKey((k) => k + 1);
-        }
-        if (flash?.toast) {
-            const { type, message } = flash.toast;
-            if (type && type in toast && typeof (toast as any)[type] === 'function') {
-                (toast as any)[type](message);
-            } else {
-                toast(message);
+        return router.on('flash', (event) => {
+            const flashData = (event as CustomEvent).detail?.flash;
+            const invoice = flashData?.invoice_data as PosInvoiceData | undefined;
+            if (invoice) {
+                setIsPaymentOpen(false);
+                setReceiptData(invoice);
+                setIsReceiptOpen(true);
+                setCart([]);
+                setDiscount(0);
+                setPaidAmount(0);
+                setPaymentMethod('cash');
+                setSelectedCustomer(null);
+                setSearchQuery('');
+                setRefreshKey((k) => k + 1);
             }
-        }
-    }, [flash]);
+        });
+    }, []);
 
-    // Fetch barang secara asinkron
+    // Fetch katalog barang secara asinkron
     useEffect(() => {
         const fetchItems = async () => {
             try {
@@ -109,6 +122,16 @@ export default function PosIndex({
         const timeoutId = setTimeout(fetchItems, 250);
         return () => clearTimeout(timeoutId);
     }, [searchQuery, refreshKey]);
+
+    const handleOpenPayment = useCallback(() => {
+        if (cart.length === 0) {
+            toast.info('Pilih minimal 1 barang terlebih dahulu.');
+            return;
+        }
+        // Default nominal bayar ke Uang Pas agar kasir tinggal tekan Enter jika pas
+        setPaidAmount(finalAmount);
+        setIsPaymentOpen(true);
+    }, [cart.length, finalAmount]);
 
     const handleCheckout = useCallback(() => {
         if (!isPaymentValid || processing) return;
@@ -142,22 +165,30 @@ export default function PosIndex({
         paymentMethod,
     ]);
 
-    // Keyboard Shortcuts Global (bebas stale closure)
+    // Keyboard Shortcuts Global (Standar Kasir POS)
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (isReceiptOpen || isHistoryOpen) return;
+            if (isReceiptOpen || isHistoryOpen || isPaymentOpen) return;
 
             if (e.key === 'F1') {
                 e.preventDefault();
                 document.getElementById('pos-search-input')?.focus();
             } else if (e.key === 'F2' || e.key === 'F4') {
                 e.preventDefault();
-                handleCheckout();
+                handleOpenPayment();
             } else if (e.key === 'Escape') {
-                const searchInput = document.getElementById('pos-search-input');
-                if (document.activeElement === searchInput) {
-                    searchInput?.blur();
-                    setSearchQuery('');
+                const activeEl = document.activeElement as HTMLElement | null;
+                const isTyping =
+                    activeEl &&
+                    (activeEl.tagName === 'INPUT' ||
+                        activeEl.tagName === 'TEXTAREA' ||
+                        activeEl.isContentEditable);
+
+                if (isTyping) {
+                    activeEl.blur();
+                    if (activeEl.id === 'pos-search-input') {
+                        setSearchQuery('');
+                    }
                 } else if (cart.length > 0) {
                     setCart([]);
                     setDiscount(0);
@@ -169,7 +200,7 @@ export default function PosIndex({
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [cart.length, isReceiptOpen, isHistoryOpen, handleCheckout]);
+    }, [cart.length, isReceiptOpen, isHistoryOpen, isPaymentOpen, handleOpenPayment]);
 
     const addToCart = (item: PosProduct | PosSparepart) => {
         if (item.type === 'sparepart' && !item.is_always_indent && item.stock <= 0) {
@@ -182,7 +213,7 @@ export default function PosIndex({
 
             if (item.type === 'product') {
                 if (existing) {
-                    toast.info('Laptop ini sudah ada di keranjang.');
+                    toast.info('Laptop ini sudah ada di pesanan.');
                     return prev;
                 }
                 return [
@@ -245,6 +276,12 @@ export default function PosIndex({
         setCart((prev) => prev.filter((item) => !(item.id === id && item.type === type)));
     };
 
+    const clearCart = () => {
+        setCart([]);
+        setDiscount(0);
+        setPaidAmount(0);
+    };
+
     const formatRupiah = (amount: number) =>
         new Intl.NumberFormat('id-ID', {
             style: 'currency',
@@ -254,38 +291,81 @@ export default function PosIndex({
 
     return (
         <>
-            <Head title="Mesin Kasir (POS)" />
-            <div className="flex h-[calc(100vh-4rem)] w-full flex-col overflow-hidden bg-slate-100 md:h-screen lg:flex-row dark:bg-slate-950">
-                <PosCatalog
-                    searchQuery={searchQuery}
-                    setSearchQuery={setSearchQuery}
-                    filteredProducts={filteredProducts}
-                    filteredSpareparts={filteredSpareparts}
-                    addToCart={addToCart}
-                />
+            <Head title="Kasir Retail (POS)" />
+            <div className="flex flex-col gap-4 p-4 md:p-6 lg:h-[calc(100vh-4.5rem)] lg:min-h-[560px]">
+                {/* Header Standar + Ringkasan Omzet Hari Ini */}
+                <div className="flex shrink-0 flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                    <Heading
+                        title="Kasir Retail (POS)"
+                        description="Pilih barang di kiri, atur pesanan di kanan, lalu tekan F2 atau klik Bayar."
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex h-8 items-center gap-2 rounded-lg border bg-card px-3 text-xs shadow-2xs">
+                            <TrendingUp className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                            <span className="text-muted-foreground">Omzet Hari Ini:</span>
+                            <span className="font-mono font-bold text-foreground">
+                                {formatRupiah(todayRevenue)}
+                            </span>
+                        </div>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setIsHistoryOpen(true)}
+                        >
+                            <History className="mr-2 h-4 w-4" />
+                            Riwayat ({todayTransactions.length})
+                        </Button>
+                    </div>
+                </div>
 
-                <PosCart
-                    cart={cart}
-                    updateQuantity={updateQuantity}
-                    removeFromCart={removeFromCart}
+                {/* Split Workspace 2 Panel Standar POS */}
+                <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
+                    <PosCatalog
+                        searchQuery={searchQuery}
+                        setSearchQuery={setSearchQuery}
+                        filteredProducts={filteredProducts}
+                        filteredSpareparts={filteredSpareparts}
+                        cart={cart}
+                        addToCart={addToCart}
+                    />
+
+                    <PosCart
+                        cart={cart}
+                        updateQuantity={updateQuantity}
+                        removeFromCart={removeFromCart}
+                        clearCart={clearCart}
+                        totalAmount={totalAmount}
+                        discount={discount}
+                        setDiscount={setDiscount}
+                        finalAmount={finalAmount}
+                        selectedCustomer={selectedCustomer}
+                        setSelectedCustomer={setSelectedCustomer}
+                        onOpenPayment={handleOpenPayment}
+                        processing={processing}
+                    />
+                </div>
+
+                {/* Modal Pembayaran Kasir */}
+                <PaymentModal
+                    isOpen={isPaymentOpen}
+                    onClose={() => setIsPaymentOpen(false)}
+                    itemCount={totalItems}
+                    customerName={selectedCustomer?.name ?? 'Pelanggan Umum'}
                     totalAmount={totalAmount}
                     discount={discount}
-                    setDiscount={setDiscount}
                     finalAmount={finalAmount}
                     paidAmount={paidAmount}
                     setPaidAmount={setPaidAmount}
                     paymentMethod={paymentMethod}
                     setPaymentMethod={setPaymentMethod}
-                    selectedCustomer={selectedCustomer}
-                    setSelectedCustomer={setSelectedCustomer}
                     change={change}
                     isPaymentValid={isPaymentValid}
-                    handleCheckout={handleCheckout}
                     processing={processing}
-                    todayCount={todayTransactions.length}
-                    onOpenHistory={() => setIsHistoryOpen(true)}
+                    onConfirm={handleCheckout}
                 />
 
+                {/* Modal Struk Pembayaran */}
                 <ReceiptModal
                     isOpen={isReceiptOpen}
                     onClose={() => setIsReceiptOpen(false)}

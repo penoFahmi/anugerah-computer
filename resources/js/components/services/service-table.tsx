@@ -259,30 +259,31 @@ export function ServiceTable({
                                                 )}
                                         </div>
                                     </TableCell>
-                                    <TableCell className="py-3 align-top min-w-[200px]">
-                                        <div className="flex flex-col gap-1.5 text-[11px] px-1">
-                                            <div className="flex items-center justify-between gap-4">
-                                                <span className="text-muted-foreground">
-                                                    Estimasi:
-                                                </span>
-                                                <span className="font-mono text-foreground">
-                                                    {formatCurrency(
-                                                        item.financials
-                                                            ?.estimated,
-                                                    )}
-                                                </span>
-                                            </div>
-
-                                            {Number(item.financials?.final) >
-                                                0 && (
+                                    <TableCell className="min-w-[210px] py-3 align-top">
+                                        <div className="flex flex-col gap-1.5 px-1 text-xs">
+                                            {!['cancelled', 'returned'].includes(item.status) && (
                                                 <div className="flex items-center justify-between gap-4">
                                                     <span className="text-muted-foreground">
-                                                        Biaya Akhir:
+                                                        Estimasi:
+                                                    </span>
+                                                    <span className="font-mono text-foreground">
+                                                        {formatCurrency(
+                                                            item.financials?.estimated,
+                                                        )}
+                                                    </span>
+                                                </div>
+                                            )}
+
+                                            {Number(item.financials?.final) > 0 && (
+                                                <div className="flex items-center justify-between gap-4">
+                                                    <span className="text-muted-foreground">
+                                                        {['cancelled', 'returned'].includes(item.status)
+                                                            ? 'Biaya Cek:'
+                                                            : 'Biaya Akhir:'}
                                                     </span>
                                                     <span className="font-mono font-semibold text-foreground">
                                                         {formatCurrency(
-                                                            item.financials
-                                                                ?.final,
+                                                            item.financials?.final,
                                                         )}
                                                     </span>
                                                 </div>
@@ -293,34 +294,73 @@ export function ServiceTable({
                                                     <span className="text-muted-foreground">
                                                         Uang Muka:
                                                     </span>
-                                                    <span className="font-mono text-emerald-600 dark:text-emerald-500">
-                                                        -{' '}
-                                                        {formatCurrency(
-                                                            item.financials?.dp,
-                                                        )}
+                                                    <span className="font-mono text-blue-600 dark:text-blue-400">
+                                                        {formatCurrency(item.financials?.dp)}
                                                     </span>
                                                 </div>
                                             )}
 
-                                            <div className="mt-1 flex items-center justify-between gap-4 border-t border-border/50 pt-1.5">
-                                                <span className="font-bold text-foreground">
-                                                    Sisa:
-                                                </span>
-                                                <div className="flex items-center gap-1.5">
-                                                    {item.financials?.is_paid && (
-                                                        <span className="px-1.5 rounded-sm bg-emerald-500 text-white text-[9px] font-black tracking-wider">
-                                                            LUNAS
-                                                        </span>
-                                                    )}
-                                                    <span
-                                                        className={`font-mono font-bold ${item.financials?.remaining > 0 ? 'text-orange-600 dark:text-orange-500' : 'text-emerald-600 dark:text-emerald-500'}`}
-                                                    >
-                                                        {formatCurrency(
-                                                            item.financials
-                                                                ?.remaining,
-                                                        )}
+                                            {Number(item.financials?.refund) > 0 && (
+                                                <div className="flex items-center justify-between gap-4">
+                                                    <span className="text-muted-foreground">
+                                                        Refund DP:
+                                                    </span>
+                                                    <span className="font-mono text-rose-600 dark:text-rose-400">
+                                                        -{formatCurrency(item.financials?.refund)}
                                                     </span>
                                                 </div>
+                                            )}
+
+                                            <div className="mt-0.5 flex items-center justify-between gap-4 border-t border-border/50 pt-1.5">
+                                                {item.status === 'taken' ? (
+                                                    <>
+                                                        <span className="font-semibold text-muted-foreground">
+                                                            Pembayaran:
+                                                        </span>
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="border-emerald-200 bg-emerald-50 px-2 py-0 text-xs font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                                        >
+                                                            LUNAS
+                                                        </Badge>
+                                                    </>
+                                                ) : item.status === 'returned' ? (
+                                                    <>
+                                                        <span className="font-semibold text-muted-foreground">
+                                                            Status:
+                                                        </span>
+                                                        <span className="font-semibold text-muted-foreground">
+                                                            Selesai Batal
+                                                        </span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <span className="font-semibold text-foreground">
+                                                            Sisa:
+                                                        </span>
+                                                        <div className="flex items-center gap-1.5">
+                                                            {item.financials?.is_paid && (
+                                                                <Badge
+                                                                    variant="outline"
+                                                                    className="border-emerald-200 bg-emerald-50 px-1.5 py-0 text-xs font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                                                >
+                                                                    LUNAS
+                                                                </Badge>
+                                                            )}
+                                                            <span
+                                                                className={`font-mono font-bold ${
+                                                                    (item.financials?.remaining ?? 0) > 0
+                                                                        ? 'text-amber-600 dark:text-amber-400'
+                                                                        : 'text-emerald-600 dark:text-emerald-400'
+                                                                }`}
+                                                            >
+                                                                {formatCurrency(
+                                                                    item.financials?.remaining,
+                                                                )}
+                                                            </span>
+                                                        </div>
+                                                    </>
+                                                )}
                                             </div>
                                         </div>
                                     </TableCell>

@@ -19,6 +19,7 @@ use App\Models\SparePart;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Warranty;
+use App\Services\ServiceOrderService;
 use App\Services\WaGateway;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -42,6 +43,10 @@ use Inertia\Response;
  */
 class ServiceOrderController extends Controller
 {
+    public function __construct(
+        private readonly ServiceOrderService $serviceOrderService
+    ) {}
+
     /**
      * Menampilkan daftar pesanan servis (Data Table Front Office).
      */
@@ -93,19 +98,43 @@ class ServiceOrderController extends Controller
         }
 
         if (! empty($filters['status']) && $filters['status'] !== 'all') {
-            $query->where('status', $filters['status']);
+            if ($filters['status'] === 'cancelled_all') {
+                $query->whereIn('status', [
+                    ServiceStatus::CANCELLED->value,
+                    ServiceStatus::RETURNED->value,
+                ]);
+            } else {
+                $query->where('status', $filters['status']);
+            }
         }
 
         $services = $query->latest('created_at')->latest('id')->paginate($limit)->withQueryString();
 
         $services->through(function (ServiceOrder $service) {
-            $baseCost = $service->final_cost ?? $service->estimated_cost ?? 0;
-            $downPayment = $service->down_payment ?? 0;
-            $remaining = max(0, $baseCost - $downPayment);
+            $isCancelFlow = in_array($service->status, [ServiceStatus::CANCELLED, ServiceStatus::RETURNED], true);
+            $baseCost = $isCancelFlow
+                ? (float) ($service->final_cost ?? 0)
+                : (float) ($service->final_cost ?? $service->estimated_cost ?? 0);
+            $downPayment = (float) ($service->down_payment ?? 0);
+
+            $isTaken = $service->status === ServiceStatus::TAKEN;
+            $isReturned = $service->status === ServiceStatus::RETURNED;
+            $isPaid = $isTaken || (! $isCancelFlow && $baseCost > 0 && $downPayment >= $baseCost);
+
+            // Jika sudah diambil (TAKEN) atau dikembalikan batal (RETURNED), tidak ada lagi sisa tagihan
+            $remaining = ($isTaken || $isReturned) ? 0 : max(0, $baseCost - $downPayment);
+
             $refundTransaction = $service->transactions->firstWhere('category', TransactionCategory::REFUND);
-            $refundAmount = $refundTransaction ? $refundTransaction->amount : 0;
+            $refundAmount = $refundTransaction ? (float) $refundTransaction->amount : 0;
             $createdAt = Carbon::parse($service->created_at);
             $daysInStore = (int) $createdAt->startOfDay()->diffInDays(today());
+
+            $linkedWarranty = ServiceOrderService::extractWarrantyFromComplaint($service->complaint);
+            $warrantyRefundInfo = $linkedWarranty ? [
+                'warranty_code' => $linkedWarranty->warranty_code,
+                'original_order_number' => $linkedWarranty->serviceOrder?->order_number ?? '-',
+                'max_refundable' => ServiceOrderService::getRefundableAmountForWarranty($linkedWarranty),
+            ] : null;
 
             return [
                 'id' => $service->id,
@@ -123,6 +152,7 @@ class ServiceOrderController extends Controller
                 'final_cost' => $service->final_cost,
                 'down_payment' => $service->down_payment,
                 'refund_amount' => $refundAmount,
+                'warranty_refund_info' => $warrantyRefundInfo,
                 'technician_notes' => $service->technician_notes,
                 'is_unit_left_at_store' => $service->is_unit_left_at_store,
                 'created_at' => $createdAt->locale('id')->translatedFormat('d M Y, H:i'),
@@ -141,6 +171,7 @@ class ServiceOrderController extends Controller
                     'dp' => $service->down_payment,
                     'remaining' => $remaining,
                     'refund' => $refundAmount,
+                    'is_paid' => $isPaid,
                 ],
             ];
         });
@@ -249,98 +280,15 @@ class ServiceOrderController extends Controller
     }
 
     /**
-     * Menyimpan data servis baru, pelanggan, dan memicu notifikasi.
+     * Menyimpan data servis baru, pelanggan, dan memicu notifikasi (via ServiceOrderService).
      */
     public function store(StoreServiceOrderRequest $request): RedirectResponse
     {
         try {
-            $serviceOrder = DB::transaction(function () use ($request) {
-                // Buat/ambil Pelanggan
-                $customer = Customer::firstOrCreate(
-                    ['phone' => $request->phone],
-                    ['name' => $request->name ?? 'Tanpa Nama']
-                );
+            $data = $request->validated();
+            $data['send_wa'] = $request->has('send_wa') ? $request->boolean('send_wa') : true;
 
-                // Buat/ambil Perangkat
-                if ($request->device_id) {
-                    $device = Device::findOrFail($request->device_id);
-                } else {
-                    $device = $customer->devices()->create([
-                        'device_type' => $request->device_type ?? 'Laptop',
-                        'brand' => $request->brand,
-                        'model' => $request->model,
-                    ]);
-                }
-
-                // TANGGAL MASUK SERVIS (mendukung backdate untuk servisan lama yang lupa diinput)
-                $entryDate = $request->filled('service_date')
-                    ? Carbon::parse($request->input('service_date'))
-                    : now();
-
-                // GENERATE NOMOR ORDER sesuai tanggal masuk
-                $datePrefix = 'SRV-'.$entryDate->format('Ymd').'-';
-                $lastOrder = ServiceOrder::withTrashed()
-                    ->where('order_number', 'like', $datePrefix.'%')
-                    ->orderBy('order_number', 'desc')
-                    ->lockForUpdate()
-                    ->first();
-
-                $nextSequence = $lastOrder ? (int) substr($lastOrder->order_number, -3) + 1 : 1;
-                $orderNumber = $datePrefix.str_pad((string) $nextSequence, 3, '0', STR_PAD_LEFT);
-
-                // LOGIKA FRONTDESK YANG SUPER SIMPEL & BEBAS PUSING
-                $isTechnicianOnSite = $request->boolean('is_technician_on_site');
-                $status = $isTechnicianOnSite ? ServiceStatus::APPROVED : ServiceStatus::WAITING_CHECKING;
-
-                // Jika teknisi gada, pasti 0 dan unit ditinggal. Jika teknisi ada, ambil dari form.
-                $estimatedCost = $isTechnicianOnSite ? ($request->estimated_cost ?? 0) : 0;
-                $downPayment = $isTechnicianOnSite ? ($request->down_payment ?? 0) : 0;
-                $isUnitLeftAtStore = $request->has('is_unit_left_at_store') ? $request->boolean('is_unit_left_at_store') : true;
-
-                // Simpan Service Order
-                $order = ServiceOrder::create([
-                    'order_number' => $orderNumber,
-                    'customer_id' => $customer->id,
-                    'device_id' => $device->id,
-                    'complaint' => $request->complaint,
-                    'equipments' => $request->equipments,
-                    'status' => $status,
-                    'is_technician_on_site' => $isTechnicianOnSite,
-                    'is_unit_left_at_store' => $isUnitLeftAtStore,
-                    'estimated_cost' => $estimatedCost,
-                    'down_payment' => $downPayment,
-                    'created_by' => auth()->id(),
-                ]);
-
-                // Terapkan tanggal backdate jika diisi manual
-                if ($request->filled('service_date')) {
-                    $order->created_at = $entryDate;
-                    $order->updated_at = $entryDate;
-                    $order->save();
-                }
-
-                // Catat Uang Muka (DP) ke Buku Kas jika ada pembayaran di awal
-                if ($downPayment > 0) {
-                    Transaction::create([
-                        'service_order_id' => $order->id,
-                        'user_id' => auth()->id(),
-                        'type' => TransactionType::INCOME,
-                        'category' => TransactionCategory::DP_SERVICE,
-                        'amount' => $downPayment,
-                        'payment_method' => $request->input('payment_method', 'cash'),
-                        'notes' => 'Uang Muka (DP) Servis Nota: ' . $order->order_number,
-                        'transaction_date' => $entryDate,
-                    ]);
-                }
-
-                return $order;
-            });
-
-            $sendWa = $request->has('send_wa') ? $request->boolean('send_wa') : true;
-            // Trigger Event untuk generate PDF dan Kirim WA secara antrean (Queued)
-            ServiceOrderCreated::dispatch($serviceOrder, $sendWa);
-
-            event(new ServiceOrderBroadcast($serviceOrder, 'created'));
+            $this->serviceOrderService->createOrder($data, auth()->user());
 
             Inertia::flash('toast', [
                 'type' => 'success',
@@ -372,197 +320,86 @@ class ServiceOrderController extends Controller
             'technician:id,name',
             'handedOverBy:id,name',
             'warranty',
-            'transactions',
+            'spareParts' => fn ($q) => $q->withTrashed(),
+            'transactions' => fn ($q) => $q->orderBy('transaction_date', 'desc'),
         ]);
 
-        $recentServices = ServiceOrder::with(['customer', 'device'])
-            ->where('id', '!=', $serviceOrder->id)
-            ->whereNotIn('status', [ServiceStatus::TAKEN->value, ServiceStatus::CANCELLED->value])
-            ->orderBy('updated_at', 'desc')
-            ->limit(15)
-            ->get()
-            ->map(fn ($item) => [
-                'id' => $item->id,
-                'order_number' => $item->order_number,
-                'customer_name' => $item->customer->name,
-                'device_name' => $item->device->brand.' '.$item->device->model,
-                'status_label' => $item->status->label(),
-            ]);
+        // Hitung data finansial & garansi aktual dari relasi transaksi/garansi agar form edit akurat
+        $refundTx = $serviceOrder->transactions->firstWhere('category', TransactionCategory::REFUND);
+        $paymentTx = $serviceOrder->transactions->firstWhere('category', TransactionCategory::FINAL_SERVICE)
+            ?? $serviceOrder->transactions->firstWhere('category', TransactionCategory::DP_SERVICE)
+            ?? $refundTx;
+
+        $warrantyDays = 0;
+        if ($serviceOrder->warranty && $serviceOrder->warranty->start_date && $serviceOrder->warranty->end_date) {
+            $warrantyDays = max(
+                0,
+                (int) $serviceOrder->warranty->start_date->diffInDays($serviceOrder->warranty->end_date)
+            );
+        }
+
+        $serviceData = array_merge($serviceOrder->toArray(), [
+            'status' => $serviceOrder->status instanceof ServiceStatus ? $serviceOrder->status->value : (string) $serviceOrder->status,
+            'status_label' => $serviceOrder->status instanceof ServiceStatus ? $serviceOrder->status->label() : (string) $serviceOrder->status,
+            'created_at_formatted' => $serviceOrder->created_at?->translatedFormat('d M Y, H:i') ?? '-',
+            'created_by_name' => $serviceOrder->createdBy?->name ?? '-',
+            'technician_name' => $serviceOrder->technician?->name ?? null,
+            'handed_over_by_name' => $serviceOrder->handedOverBy?->name ?? null,
+            'refund_amount' => $refundTx ? (float) $refundTx->amount : 0,
+            'payment_method' => $paymentTx?->payment_method ?? 'cash',
+            'warranty_days' => $warrantyDays,
+            'spare_parts' => $serviceOrder->spareParts->map(fn ($sp) => [
+                'id' => $sp->id,
+                'pivot_id' => $sp->pivot->id,
+                'name' => $sp->name,
+                'sku' => $sp->sku,
+                'quantity' => (int) $sp->pivot->quantity,
+                'price' => (float) $sp->pivot->price,
+            ])->values(),
+            'transactions' => $serviceOrder->transactions->map(fn ($tx) => [
+                'id' => $tx->id,
+                'type' => $tx->type instanceof TransactionType ? $tx->type->value : (string) $tx->type,
+                'category' => $tx->category instanceof TransactionCategory ? $tx->category->value : (string) $tx->category,
+                'category_label' => $tx->category instanceof TransactionCategory ? $tx->category->label() : (string) $tx->category,
+                'amount' => (float) $tx->amount,
+                'payment_method' => $tx->payment_method ?? 'cash',
+                'notes' => $tx->notes,
+                'transaction_date' => $tx->transaction_date?->translatedFormat('d M Y, H:i') ?? '-',
+            ])->values(),
+            'warranty' => $serviceOrder->warranty ? [
+                'id' => $serviceOrder->warranty->id,
+                'warranty_code' => $serviceOrder->warranty->warranty_code,
+                'status' => $serviceOrder->warranty->status instanceof \BackedEnum
+                    ? $serviceOrder->warranty->status->value
+                    : (string) $serviceOrder->warranty->status,
+                'start_date' => $serviceOrder->warranty->start_date?->translatedFormat('d M Y'),
+                'end_date' => $serviceOrder->warranty->end_date?->translatedFormat('d M Y'),
+                'is_expired' => $serviceOrder->warranty->end_date?->isPast() ?? false,
+                'claim_count' => (int) ($serviceOrder->warranty->claim_count ?? 0),
+                'void_reason' => $serviceOrder->warranty->notes,
+            ] : null,
+        ]);
+
+        $technicians = User::role(['teknisi', 'administrator'])
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name']);
 
         return Inertia::render('services/detail', [
-            'serviceOrder' => $serviceOrder,
-            'recentServices' => $recentServices,
+            'serviceOrder' => $serviceData,
+            'technicians' => $technicians,
         ]);
     }
 
     /**
-     * Memperbarui status, biaya, atau data penuh servis.
+     * Memperbarui status, biaya, atau data penuh servis (via ServiceOrderService).
      */
     public function update(UpdateServiceOrderRequest $request, ServiceOrder $serviceOrder): RedirectResponse
     {
         $validated = $request->validated();
-        $user = auth()->user();
+        $validated['send_wa'] = $request->has('send_wa') ? $request->boolean('send_wa') : true;
 
-        $oldStatus = $serviceOrder->status->value;
-        $newStatus = $validated['status'];
-
-        // Validasi state machine telah dipindahkan ke UpdateServiceOrderRequest::after()
-
-        DB::transaction(function () use ($validated, $request, $serviceOrder, $user, $oldStatus, $newStatus) {
-
-            // A. UPDATE PENUH (Data Master Pelanggan & Perangkat)
-            if ($request->boolean('is_full_update') && $user->hasAnyRole(['administrator', 'pegawai'])) {
-                $serviceOrder->customer->update([
-                    'name' => $validated['name'],
-                    'phone' => $validated['phone'],
-                ]);
-
-                $serviceOrder->device->update([
-                    'device_type' => $validated['device_type'] ?? 'Laptop',
-                    'brand' => $validated['brand'],
-                    'model' => $validated['model'],
-                ]);
-
-                $updateData = [
-                    'complaint' => $validated['complaint'],
-                    'equipments' => $validated['equipments'] ?? [],
-                ];
-
-                if (array_key_exists('is_unit_left_at_store', $validated)) {
-                    $updateData['is_unit_left_at_store'] = $validated['is_unit_left_at_store'];
-                }
-
-                // Koreksi Tanggal Masuk Servis (Backdate) + sinkron tanggal transaksi DP jika ada
-                if (! empty($validated['service_date'])) {
-                    $newEntryDate = Carbon::parse($validated['service_date']);
-                    $serviceOrder->created_at = $newEntryDate;
-
-                    $dpTx = $serviceOrder->transactions()
-                        ->where('category', TransactionCategory::DP_SERVICE)
-                        ->first();
-                    if ($dpTx) {
-                        $dpTx->update(['transaction_date' => $newEntryDate]);
-                    }
-                }
-            } else {
-                $updateData = [];
-            }
-
-            // B. UPDATE OPERASIONAL (Teknisi, Status, dan Biaya)
-            if (in_array($newStatus, [ServiceStatus::IN_PROGRESS->value, ServiceStatus::COMPLETED->value]) && is_null($serviceOrder->technician_id)) {
-                $updateData['technician_id'] = $user->id;
-            }
-
-            if (in_array($newStatus, [ServiceStatus::TAKEN->value, ServiceStatus::RETURNED->value])) {
-                if (is_null($serviceOrder->handed_over_by)) {
-                    $updateData['handed_over_by'] = $user->id;
-                }
-                // Otomatis tandai unit sudah tidak ada di toko jika sudah diserahkan/kembali
-                $updateData['is_unit_left_at_store'] = false;
-            } else {
-                // JIKA STATUS DIUBAH MUNDUR (dari TAKEN/RETURNED ke status yang belum diambil):
-                if (in_array($oldStatus, [ServiceStatus::TAKEN->value, ServiceStatus::RETURNED->value])) {
-                    $updateData['handed_over_by'] = null;
-                    $updateData['is_unit_left_at_store'] = true;
-                }
-            }
-
-            $updateData['status'] = $newStatus;
-
-            if (array_key_exists('estimated_cost', $validated)) {
-                $updateData['estimated_cost'] = $validated['estimated_cost'];
-            }
-            if (array_key_exists('final_cost', $validated)) {
-                $updateData['final_cost'] = $validated['final_cost'];
-            }
-            if (array_key_exists('down_payment', $validated)) {
-                $updateData['down_payment'] = $validated['down_payment'];
-            }
-            if (array_key_exists('technician_notes', $validated)) {
-                $updateData['technician_notes'] = $validated['technician_notes'];
-            }
-
-            // Jika mulai dikerjakan (IN_PROGRESS), pastikan status lokasi unit OTOMATIS menjadi Di Toko (true)
-            // Karena tidak mungkin dikerjakan kalau unitnya masih di rumah pelanggan.
-            if ($newStatus === ServiceStatus::IN_PROGRESS->value) {
-                $updateData['is_unit_left_at_store'] = true;
-            }
-
-            $serviceOrder->update($updateData);
-
-            // SINKRONISASI KAS MASUK & ARUS KEUANGAN (ROBUST, IDEMPOTENT, & REVERSIBLE)
-            $finalCost = (float) ($validated['final_cost'] ?? $serviceOrder->final_cost ?? $serviceOrder->estimated_cost ?? 0);
-            $downPayment = (float) ($validated['down_payment'] ?? $serviceOrder->down_payment ?? 0);
-            $refundAmount = (float) ($validated['refund_amount'] ?? $request->input('refund_amount', 0));
-            $paymentMethod = $request->input('payment_method', 'cash');
-
-            $this->syncServiceFinancials(
-                $serviceOrder,
-                $finalCost,
-                $downPayment,
-                $refundAmount,
-                $paymentMethod,
-                $oldStatus,
-                $newStatus,
-                $user->id
-            );
-
-            event(new ServiceOrderBroadcast($serviceOrder, 'updated'));
-
-            $sendWa = $request->has('send_wa') ? $request->boolean('send_wa') : true;
-
-            // C. OTOMATISASI GARANSI (Hanya Dibuat Saat Unit Diambil/Dikembalikan Pertama Kali)
-            if (! in_array($oldStatus, [ServiceStatus::TAKEN->value, ServiceStatus::RETURNED->value]) && in_array($newStatus, [ServiceStatus::TAKEN->value, ServiceStatus::RETURNED->value])) {
-
-                if ($newStatus === ServiceStatus::RETURNED->value) {
-                    $waMessage = WaGateway::getHandoverMessage($serviceOrder, 'returned');
-                } else {
-                    $isWarrantyClaim = str_starts_with($serviceOrder->complaint ?? '', 'KLAIM GARANSI');
-                    $warrantyDays = $isWarrantyClaim ? 0 : (int) $request->input('warranty_days', 0);
-                    $warrantyCode = null;
-
-                    if ($warrantyDays > 0) {
-                        if ($serviceOrder->warranty) {
-                            $serviceOrder->warranty()->update([
-                                'start_date' => now(),
-                                'end_date' => now()->addDays($warrantyDays),
-                                'status' => 'active',
-                            ]);
-                            $warrantyCode = $serviceOrder->warranty->warranty_code;
-                        } else {
-                            $prefix = 'GAR-'.now()->format('Ymd').'-';
-                            $lastWarranty = Warranty::where('warranty_code', 'like', $prefix.'%')
-                                ->orderBy('warranty_code', 'desc')
-                                ->lockForUpdate()
-                                ->first();
-
-                            $nextSeq = $lastWarranty ? (int) substr($lastWarranty->warranty_code, -3) + 1 : 1;
-                            $warrantyCode = $prefix.str_pad((string) $nextSeq, 3, '0', STR_PAD_LEFT);
-
-                            $serviceOrder->warranty()->create([
-                                'warranty_code' => $warrantyCode,
-                                'start_date' => now(),
-                                'end_date' => now()->addDays($warrantyDays),
-                                'status' => 'active',
-                            ]);
-                        }
-                    }
-
-                    $waMessage = WaGateway::getHandoverMessage($serviceOrder, 'taken', $isWarrantyClaim, $warrantyDays, $warrantyCode);
-                }
-
-                // Panggil WhatsApp API Gateway (melalui Job agar UI tidak lambat)
-                SendFinalReceiptPdf::dispatch($serviceOrder, $waMessage, $sendWa);
-            } elseif ($sendWa && $newStatus !== $oldStatus) {
-                // D. JIKA BUKAN SERAH TERIMA TAPI ADA PERUBAHAN STATUS, DAN TOMBOL "SIMPAN & KIRIM WA" DITEKAN
-                // Jika statusnya bukan "in_progress" (karena user tidak ingin spam di status ini), kirimkan notifikasinya.
-                if ($newStatus === ServiceStatus::WAITING_APPROVAL->value) {
-                    SendWaNotification::dispatch($serviceOrder, 'offer');
-                } elseif ($newStatus === ServiceStatus::COMPLETED->value) {
-                    SendWaNotification::dispatch($serviceOrder, 'update');
-                }
-            }
-        });
+        $this->serviceOrderService->updateOrder($serviceOrder, $validated, auth()->user());
 
         Inertia::flash('toast', [
             'type' => 'success',
@@ -573,178 +410,7 @@ class ServiceOrderController extends Controller
     }
 
     /**
-     * Sinkronisasi pembukuan kas masuk (Transaction) dan garansi
-     * secara otomatis, idempoten, dan dapat dibatalkan (reversible)
-     * jika terjadi salah klik status atau perubahan nominal.
-     */
-    protected function syncServiceFinancials(
-        ServiceOrder $serviceOrder,
-        float $finalCost,
-        float $downPayment,
-        float $refundAmount,
-        string $paymentMethod,
-        string $oldStatus,
-        string $newStatus,
-        int $userId
-    ): void {
-        // 1. SINKRONISASI UANG MUKA (DP)
-        $dpTransaction = $serviceOrder->transactions()
-            ->where('category', TransactionCategory::DP_SERVICE)
-            ->first();
-
-        if ($downPayment > 0) {
-            if ($dpTransaction) {
-                $dpTransaction->update([
-                    'amount' => $downPayment,
-                    'payment_method' => $paymentMethod,
-                ]);
-            } else {
-                Transaction::create([
-                    'service_order_id' => $serviceOrder->id,
-                    'user_id' => $userId,
-                    'type' => TransactionType::INCOME,
-                    'category' => TransactionCategory::DP_SERVICE,
-                    'amount' => $downPayment,
-                    'payment_method' => $paymentMethod,
-                    'notes' => 'Uang Muka (DP) Servis Nota: ' . $serviceOrder->order_number,
-                    'transaction_date' => now(),
-                ]);
-            }
-        } else {
-            if ($dpTransaction) {
-                $dpTransaction->delete();
-            }
-        }
-
-        // 2. PENANGANAN STATUS SELESAI & DIAMBIL (TAKEN)
-        if ($newStatus === ServiceStatus::TAKEN->value) {
-            // Sisa pelunasan = Biaya Akhir dikurangi DP yang sudah dibayar
-            $remaining = max(0, $finalCost - $downPayment);
-
-            $finalTransaction = $serviceOrder->transactions()
-                ->where('category', TransactionCategory::FINAL_SERVICE)
-                ->first();
-
-            if ($remaining > 0) {
-                if ($finalTransaction) {
-                    $finalTransaction->update([
-                        'amount' => $remaining,
-                        'payment_method' => $paymentMethod,
-                        'notes' => 'Pelunasan Servis Nota: ' . $serviceOrder->order_number,
-                    ]);
-                } else {
-                    Transaction::create([
-                        'service_order_id' => $serviceOrder->id,
-                        'user_id' => $userId,
-                        'type' => TransactionType::INCOME,
-                        'category' => TransactionCategory::FINAL_SERVICE,
-                        'amount' => $remaining,
-                        'payment_method' => $paymentMethod,
-                        'notes' => 'Pelunasan Servis Nota: ' . $serviceOrder->order_number,
-                        'transaction_date' => now(),
-                    ]);
-                }
-            } else {
-                if ($finalTransaction) {
-                    $finalTransaction->delete();
-                }
-            }
-
-            // Hapus biaya pengecekan dan refund jika sebelumnya pernah ada
-            $serviceOrder->transactions()
-                ->whereIn('category', [TransactionCategory::CHECKING_FEE, TransactionCategory::REFUND])
-                ->delete();
-
-        // 3. PENANGANAN STATUS BATAL & DIKEMBALIKAN (RETURNED ATAU CANCELLED)
-        } elseif (in_array($newStatus, [ServiceStatus::RETURNED->value, ServiceStatus::CANCELLED->value])) {
-            // A. PENGEMBALIAN DANA (REFUND DP) KAS KELUAR
-            $refundTransaction = $serviceOrder->transactions()
-                ->where('category', TransactionCategory::REFUND)
-                ->first();
-
-            if ($refundAmount > 0) {
-                if ($refundTransaction) {
-                    $refundTransaction->update([
-                        'amount' => $refundAmount,
-                        'payment_method' => $paymentMethod,
-                        'notes' => 'Pengembalian Dana (Refund) DP Batal Servis Nota: ' . $serviceOrder->order_number,
-                    ]);
-                } else {
-                    Transaction::create([
-                        'service_order_id' => $serviceOrder->id,
-                        'user_id' => $userId,
-                        'type' => TransactionType::EXPENSE,
-                        'category' => TransactionCategory::REFUND,
-                        'amount' => $refundAmount,
-                        'payment_method' => $paymentMethod,
-                        'notes' => 'Pengembalian Dana (Refund) DP Batal Servis Nota: ' . $serviceOrder->order_number,
-                        'transaction_date' => now(),
-                    ]);
-                }
-            } else {
-                if ($refundTransaction) {
-                    $refundTransaction->delete();
-                }
-            }
-
-            // B. BIAYA PENGECEKAN / PEMBATALAN (KAS MASUK TAMBAHAN DARI PELANGGAN)
-            // Hanya dicatat jika biaya cek melebihi DP atau jika tanpa DP
-            $netCheckingFee = max(0, $finalCost - $downPayment);
-
-            $checkingTransaction = $serviceOrder->transactions()
-                ->where('category', TransactionCategory::CHECKING_FEE)
-                ->first();
-
-            if ($netCheckingFee > 0) {
-                if ($checkingTransaction) {
-                    $checkingTransaction->update([
-                        'amount' => $netCheckingFee,
-                        'payment_method' => $paymentMethod,
-                        'notes' => 'Biaya Pengecekan / Pembatalan Servis Nota: ' . $serviceOrder->order_number,
-                    ]);
-                } else {
-                    Transaction::create([
-                        'service_order_id' => $serviceOrder->id,
-                        'user_id' => $userId,
-                        'type' => TransactionType::INCOME,
-                        'category' => TransactionCategory::CHECKING_FEE,
-                        'amount' => $netCheckingFee,
-                        'payment_method' => $paymentMethod,
-                        'notes' => 'Biaya Pengecekan / Pembatalan Servis Nota: ' . $serviceOrder->order_number,
-                        'transaction_date' => now(),
-                    ]);
-                }
-            } else {
-                if ($checkingTransaction) {
-                    $checkingTransaction->delete();
-                }
-            }
-
-            // Hapus transaksi pelunasan servis jika ada
-            $serviceOrder->transactions()
-                ->where('category', TransactionCategory::FINAL_SERVICE)
-                ->delete();
-
-        // 4. STATUS MUNDUR / BELUM DIAMBIL (MISAL DARI TAKEN/RETURNED KEMBALI KE IN_PROGRESS/COMPLETED DLL)
-        } else {
-            // Hapus transaksi pelunasan, biaya pengecekan, & refund agar tidak tercatat uang masuk/keluar fiktif
-            $serviceOrder->transactions()
-                ->whereIn('category', [
-                    TransactionCategory::FINAL_SERVICE,
-                    TransactionCategory::CHECKING_FEE,
-                    TransactionCategory::REFUND,
-                ])
-                ->delete();
-
-            // Jika status mundur dari TAKEN/RETURNED, hapus garansi yang terlanjur terbit akibat salah klik
-            if (in_array($oldStatus, [ServiceStatus::TAKEN->value, ServiceStatus::RETURNED->value])) {
-                $serviceOrder->warranty()->delete();
-            }
-        }
-    }
-
-    /**
-     * Menghapus pesanan servis.
+     * Menghapus pesanan servis (khusus Administrator + pulihkan stok sparepart).
      */
     public function destroy(ServiceOrder $serviceOrder): RedirectResponse
     {
@@ -772,10 +438,8 @@ class ServiceOrderController extends Controller
 
         event(new ServiceOrderBroadcast($serviceOrder, 'deleted'));
 
-        // Bersihkan transaksi keuangan dan garansi agar tidak menjadi data yatim di laporan kas
-        $serviceOrder->transactions()->delete();
-        $serviceOrder->warranty()->delete();
-        $serviceOrder->delete();
+        // Pulihkan stok sparepart terpasang, bersihkan kas & garansi, lalu soft-delete
+        $this->serviceOrderService->deleteOrder($serviceOrder);
 
         Inertia::flash('toast', ['type' => 'info', 'message' => "Servisan {$orderNumber} telah dihapus."]);
 
@@ -871,13 +535,23 @@ class ServiceOrderController extends Controller
             ->orderBy('updated_at', 'desc')
             ->get()
             ->map(function (ServiceOrder $service) {
-                $baseCost = $service->final_cost ?? $service->estimated_cost ?? 0;
-                $downPayment = $service->down_payment ?? 0;
+                $isCancelFlow = $service->status === ServiceStatus::CANCELLED;
+                $baseCost = $isCancelFlow
+                    ? (float) ($service->final_cost ?? 0)
+                    : (float) ($service->final_cost ?? $service->estimated_cost ?? 0);
+                $downPayment = (float) ($service->down_payment ?? 0);
                 $remaining = max(0, $baseCost - $downPayment);
                 $refundTransaction = $service->transactions->firstWhere('category', TransactionCategory::REFUND);
-                $refundAmount = $refundTransaction ? $refundTransaction->amount : 0;
+                $refundAmount = $refundTransaction ? (float) $refundTransaction->amount : 0;
                 $createdAt = Carbon::parse($service->created_at);
                 $daysInStore = (int) $createdAt->startOfDay()->diffInDays(today());
+
+                $linkedWarranty = ServiceOrderService::extractWarrantyFromComplaint($service->complaint);
+                $warrantyRefundInfo = $linkedWarranty ? [
+                    'warranty_code' => $linkedWarranty->warranty_code,
+                    'original_order_number' => $linkedWarranty->serviceOrder?->order_number ?? '-',
+                    'max_refundable' => ServiceOrderService::getRefundableAmountForWarranty($linkedWarranty),
+                ] : null;
 
                 return [
                     'id' => $service->id,
@@ -895,6 +569,7 @@ class ServiceOrderController extends Controller
                     'final_cost' => $service->final_cost,
                     'down_payment' => $service->down_payment,
                     'refund_amount' => $refundAmount,
+                    'warranty_refund_info' => $warrantyRefundInfo,
                     'spare_parts' => $service->spareParts->map(fn ($sp) => [
                         'id' => $sp->id,
                         'pivot_id' => $sp->pivot->id,
@@ -930,7 +605,7 @@ class ServiceOrderController extends Controller
     }
 
     /**
-     * Memasukkan sparepart dari katalog ke dalam nota servis (Pivot).
+     * Memasukkan sparepart dari katalog ke dalam nota servis (via ServiceOrderService).
      */
     public function attachSparepart(Request $request, ServiceOrder $serviceOrder): RedirectResponse
     {
@@ -939,36 +614,21 @@ class ServiceOrderController extends Controller
             'quantity' => 'required|integer|min:1',
         ]);
 
-        $sparePart = SparePart::findOrFail($request->spare_part_id);
-        $quantity = $request->quantity;
+        $result = $this->serviceOrderService->attachSparepart(
+            $serviceOrder,
+            (int) $request->spare_part_id,
+            (int) $request->quantity
+        );
 
-        DB::transaction(function () use ($serviceOrder, $sparePart, $quantity) {
+        /** @var SparePart $sparePart */
+        $sparePart = $result['spare_part'];
 
-            // Status barang (inden luar kota atau langsung pasang)
-            $status = $sparePart->is_always_indent ? 'indenting' : 'installed';
-
-            // Masukkan ke nota servis
-            $serviceOrder->spareParts()->attach($sparePart->id, [
-                'quantity' => $quantity,
-                'price' => $sparePart->selling_price,
-                'status' => $status,
-            ]);
-
-            // Kurangi fisik stok di katalog (Bisa jadi minus jika stok awal 0)
-            if (! $sparePart->is_always_indent) {
-                $sparePart->decrement('stock', $quantity);
-            }
-        });
-
-        // CEK UNTUK NOTIFIKASI FRONTEND
-        if (! $sparePart->is_always_indent && $sparePart->stock < $quantity) {
-            // Beri notifikasi WARNING (Warna Kuning), tapi proses TETAP LANJUT
+        if ($result['is_stock_minus_warning']) {
             Inertia::flash('toast', [
                 'type' => 'warning',
-                'message' => "Berhasil ditambahkan, TAPI stok {$sparePart->name} sekarang MINUS. Harap lapor Admin untuk merapikan pembukuan.",
+                'message' => "Berhasil ditambahkan, TAPI stok {$sparePart->name} sekarang MINUS ({$sparePart->stock}). Harap lapor Admin untuk merapikan stok.",
             ]);
         } else {
-            // Beri notifikasi SUCCESS normal
             Inertia::flash('toast', [
                 'type' => 'success',
                 'message' => "Berhasil menambahkan {$sparePart->name} ke dalam nota servis.",
@@ -979,26 +639,15 @@ class ServiceOrderController extends Controller
     }
 
     /**
-     * Menghapus sparepart dari nota servis (Pivot) dan mengembalikan stok.
+     * Menghapus sparepart dari nota servis dan mengembalikan stok (via ServiceOrderService).
      */
     public function detachSparepart(Request $request, ServiceOrder $serviceOrder, $pivotId): RedirectResponse
     {
-        $sparePart = $serviceOrder->spareParts()->wherePivot('id', $pivotId)->firstOrFail();
-        $quantity = $sparePart->pivot->quantity;
-
-        DB::transaction(function () use ($serviceOrder, $sparePart, $pivotId, $quantity) {
-            // Hapus dari nota servis (khusus baris pivot ini saja jika ada duplikat sparepart)
-            $serviceOrder->spareParts()->wherePivot('id', $pivotId)->detach($sparePart->id);
-
-            // Kembalikan fisik stok di katalog jika bukan inden
-            if (! $sparePart->is_always_indent) {
-                $sparePart->increment('stock', $quantity);
-            }
-        });
+        $sparePart = $this->serviceOrderService->detachSparepart($serviceOrder, (int) $pivotId);
 
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => "Berhasil menghapus {$sparePart->name} dari nota servis.",
+            'message' => "Berhasil menghapus {$sparePart->name} dari nota servis & stok dikembalikan.",
         ]);
 
         return back();

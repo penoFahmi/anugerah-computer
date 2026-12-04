@@ -14,6 +14,7 @@ export interface WarrantyListItem {
     status: 'active' | 'expired' | 'claimed' | 'void';
     claim_count: number;
     notes: string | null;
+    refundable_amount?: number;
 }
 
 export type PaginatedWarranties = PaginatedData<WarrantyListItem>;

@@ -139,6 +139,18 @@ export function ReceiptModal({ isOpen, onClose, invoice, storeInfo }: Props) {
                         </div>
                     </div>
 
+                    {invoice.warranties && invoice.warranties.length > 0 && (
+                        <div className="mt-3 space-y-1 border-t border-dashed border-slate-300 pt-2.5 text-xs dark:border-slate-700">
+                            <div className="font-bold uppercase">Garansi Unit Laptop</div>
+                            {invoice.warranties.map((w) => (
+                                <div key={w.warranty_code} className="flex justify-between">
+                                    <span className="font-semibold">{w.warranty_code}</span>
+                                    <span className="text-muted-foreground">s/d {w.end_date}</span>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+
                     <div className="mt-4 border-t border-dashed border-slate-300 pt-3 text-center text-xs text-muted-foreground dark:border-slate-700">
                         Terima Kasih Atas Kunjungan Anda!
                     </div>

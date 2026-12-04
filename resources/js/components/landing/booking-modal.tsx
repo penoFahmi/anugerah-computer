@@ -12,6 +12,7 @@ import {
     X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -134,10 +135,10 @@ export function BookingModal({ laptop, store, onClose }: BookingModalProps) {
         return `https://wa.me/${waPhone}?text=${encodeURIComponent(message)}`;
     };
 
-    return (
+    const modalContent = (
         <AnimatePresence>
             {isOpen && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+                <div className="dark fixed inset-0 z-[150] flex items-center justify-center p-4">
                     <motion.div
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
@@ -388,4 +389,8 @@ export function BookingModal({ laptop, store, onClose }: BookingModalProps) {
             )}
         </AnimatePresence>
     );
+
+    if (typeof document === 'undefined') return null;
+
+    return createPortal(modalContent, document.body);
 }

@@ -1,5 +1,14 @@
 import type { GlobalPageProps, PaginatedData } from './global';
 
+export interface ProductImageItem {
+    id: number;
+    image_path: string;
+    url: string;
+    caption: string | null;
+    sort_order: number;
+    is_primary: boolean;
+}
+
 export interface Product {
     id: number;
     slug: string;
@@ -13,6 +22,7 @@ export interface Product {
     purchase_price: string | null;
     selling_price: string;
     image_path: string | null;
+    images?: ProductImageItem[];
     warranty_days: number;
     status: 'ready' | 'booked' | 'sold';
 }

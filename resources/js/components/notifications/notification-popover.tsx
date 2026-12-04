@@ -1,5 +1,5 @@
 import { usePage, router } from '@inertiajs/react';
-import { Bell, CheckCheck, Trash2, MessageSquareWarning, Laptop, Hourglass, CheckCircle2, XCircle, PartyPopper } from 'lucide-react';
+import { Bell, CheckCheck, Trash2, MessageSquareWarning, Laptop, Hourglass, CheckCircle2, XCircle, PartyPopper, ShoppingBag, Volume2, VolumeX } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import dayjs from 'dayjs';
@@ -11,13 +11,19 @@ import { useEcho, useConnectionStatus } from '@laravel/echo-react';
 
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import {
+    initNotificationAudioUnlock,
+    isNotificationSoundEnabled,
+    playNotificationSound,
+    setNotificationSoundEnabled,
+} from '@/utils/notification-sound';
 
 dayjs.extend(relativeTime);
 dayjs.locale('id');
 
 interface DatabaseNotification {
     id: string;
-    data: { message: string; action_url?: string; type?: string };
+    data: { title?: string; message: string; action_url?: string; type?: string };
     created_at: string;
     read_at: string | null;
 }
@@ -30,12 +36,68 @@ export function NotificationPopover() {
 
     const [hasUnread, setHasUnread] = useState(initialUnreadCount > 0);
     const [notifications, setNotifications] = useState<DatabaseNotification[]>(initialNotifications);
+    const [soundEnabled, setSoundEnabled] = useState<boolean>(() => isNotificationSoundEnabled());
+
+    useEffect(() => {
+        initNotificationAudioUnlock();
+    }, []);
+
+    const toggleSound = () => {
+        const next = !soundEnabled;
+        setSoundEnabled(next);
+        setNotificationSoundEnabled(next);
+        if (next) {
+            playNotificationSound('message', true);
+            toast.success('Suara notifikasi diaktifkan');
+        } else {
+            toast.info('Suara notifikasi disenyapkan');
+        }
+    };
 
     // 1. PANTAU KONEKSI REVERB MENGGUNAKAN HOOK BAWAAN (Bukan window.Echo)
     const wsStatus = useConnectionStatus(); 
 
     // 2. DENGARKAN NOTIFIKASI DATABASE LARAVEL ASLI (Termasuk Chat Masuk & Panggilan Manual)
     const { channel } = useEcho(`App.Models.User.${auth?.user?.id}`);
+
+    // 3. DENGARKAN BOOKING ONLINE BARU REAL-TIME VIA REVERB (Khusus Administrator & Pegawai)
+    const userRoles: string[] = auth?.user?.roles ?? [];
+    const canManageBookings =
+        userRoles.includes('administrator') || userRoles.includes('pegawai');
+
+    useEcho('admin.notifications', '.booking.crud', (e: any) => {
+        if (!canManageBookings || e?.action !== 'created' || !e?.booking) return;
+
+        const booking = e.booking;
+        const message = `${booking.customer_name} mem-booking ${booking.product_name} (${booking.booking_number}). Segera pisahkan unit di etalase.`;
+
+        playNotificationSound('booking');
+
+        toast.info('Booking Laptop Baru', {
+            duration: 10000,
+            description: message,
+            action: {
+                label: 'Lihat Pesanan',
+                onClick: () => router.visit('/sales/online'),
+            },
+        });
+
+        setHasUnread(true);
+        setNotifications((prev) => [
+            {
+                id: `booking-${booking.id}-${Date.now()}`,
+                data: {
+                    type: 'booking_new',
+                    title: 'Booking Laptop Baru',
+                    message,
+                    action_url: '/sales/online',
+                },
+                created_at: new Date().toISOString(),
+                read_at: null,
+            },
+            ...prev,
+        ]);
+    });
     
     useEffect(() => {
         if (!channel) return;
@@ -46,8 +108,9 @@ export function NotificationPopover() {
             const tipe = notification.data?.type;
             const judul = notification.data?.title || 'Notifikasi';
             
-            // Tampilkan toast sesuai tipe
+            // Tampilkan toast & bunyikan suara sesuai tipe
             if (tipe === 'chat_alert') {
+                playNotificationSound('alert');
                 const phone = notification.chatLog?.phone || notification.data?.chat_log?.phone || 'Pelanggan';
                 toast.error(judul, { 
                     duration: 10000,
@@ -60,14 +123,19 @@ export function NotificationPopover() {
                     }
                 });
             } else if (tipe === 'service_new') {
+                playNotificationSound('message');
                 toast.info(judul, { description: pesan });
             } else if (tipe === 'service_waiting') {
+                playNotificationSound('message');
                 toast.warning(judul, { description: pesan, duration: 8000 });
             } else if (tipe === 'service_completed' || tipe === 'service_approved') {
+                playNotificationSound('message');
                 toast.success(judul, { description: pesan });
             } else if (tipe === 'service_cancelled') {
+                playNotificationSound('alert');
                 toast.error(judul, { description: pesan });
             } else {
+                playNotificationSound('message');
                 toast(judul, { description: pesan });
             }
             
@@ -85,6 +153,21 @@ export function NotificationPopover() {
     }, [channel]);
 
     const handleNotificationClick = (n: DatabaseNotification) => {
+        // Notifikasi live dari broadcast channel (belum memiliki UUID database)
+        if (n.id.startsWith('booking-')) {
+            setNotifications((prev) =>
+                prev.map((item) =>
+                    item.id === n.id ? { ...item, read_at: new Date().toISOString() } : item,
+                ),
+            );
+            const stillHasUnread = notifications.some((item) => item.id !== n.id && !item.read_at);
+            setHasUnread(stillHasUnread);
+            if (n.data?.action_url) {
+                router.visit(n.data.action_url);
+            }
+            return;
+        }
+
         // Tandai dibaca ke database Laravel
         router.post(`/notifications/${n.id}/read`, {}, {
             preserveScroll: true,
@@ -118,6 +201,13 @@ export function NotificationPopover() {
     };
 
     const deleteNotification = (id: string) => {
+        if (id.startsWith('booking-')) {
+            setNotifications((prev) => prev.filter((n) => n.id !== id));
+            const stillHasUnread = notifications.filter((n) => n.id !== id).some((n) => !n.read_at);
+            setHasUnread(stillHasUnread);
+            return;
+        }
+
         router.delete(`/notifications/${id}`, {
             preserveScroll: true,
             onSuccess: () => {
@@ -148,11 +238,27 @@ export function NotificationPopover() {
                                 <h4 className="font-bold text-xs uppercase tracking-wide">Pusat Notifikasi</h4>
                                 <p className="text-[10px] text-muted-foreground mt-0.5">Pembaruan sistem & operasional terpadu.</p>
                             </div>
-                            {hasUnread && (
-                                <Button variant="ghost" size="sm" onClick={markAllAsRead} className="h-7 px-2 text-[11px] text-blue-600 hover:text-blue-700 dark:text-blue-400">
-                                    <CheckCheck className="mr-1 h-3.5 w-3.5" /> Bersihkan Lonceng
+                            <div className="flex items-center gap-1">
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={toggleSound}
+                                    title={soundEnabled ? 'Senyapkan suara notifikasi' : 'Aktifkan suara notifikasi'}
+                                    className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                >
+                                    {soundEnabled ? (
+                                        <Volume2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                                    ) : (
+                                        <VolumeX className="h-3.5 w-3.5 text-muted-foreground" />
+                                    )}
                                 </Button>
-                            )}
+                                {hasUnread && (
+                                    <Button variant="ghost" size="sm" onClick={markAllAsRead} className="h-7 px-2 text-[11px] text-blue-600 hover:text-blue-700 dark:text-blue-400">
+                                        <CheckCheck className="mr-1 h-3.5 w-3.5" /> Bersihkan
+                                    </Button>
+                                )}
+                            </div>
                         </div>
 
                         <div className="max-h-[320px] overflow-y-auto p-1.5 custom-scrollbar">
@@ -202,6 +308,11 @@ export function NotificationPopover() {
                                                 Icon = PartyPopper;
                                                 iconColor = 'text-emerald-600';
                                                 iconBg = 'bg-emerald-100 dark:bg-emerald-900/30';
+                                                break;
+                                            case 'booking_new':
+                                                Icon = ShoppingBag;
+                                                iconColor = 'text-amber-600';
+                                                iconBg = 'bg-amber-100 dark:bg-amber-900/30';
                                                 break;
                                         }
 

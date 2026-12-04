@@ -6,6 +6,7 @@ use App\Enums\BookingStatus;
 use App\Enums\ProductStatus;
 use App\Enums\TransactionCategory;
 use App\Enums\TransactionType;
+use App\Events\OnlineBookingBroadcast;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\OnlineBooking;
@@ -17,6 +18,7 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -243,6 +245,17 @@ class OnlineBookingController extends Controller
                     $message = "Penjualan booking {$onlineBooking->booking_number} selesai ({$invoiceNumber}) dan masuk ke Arus Kas!";
                 }
             });
+
+            try {
+                $onlineBooking->refresh();
+                broadcast(new OnlineBookingBroadcast(
+                    $onlineBooking,
+                    'updated',
+                    $onlineBooking->product()->withTrashed()->value('name'),
+                ))->toOthers();
+            } catch (\Throwable $broadcastError) {
+                Log::warning('Gagal broadcast update booking online: '.$broadcastError->getMessage());
+            }
 
             Inertia::flash('toast', [
                 'type' => 'success',

@@ -1,5 +1,6 @@
 import {
     CreditCard,
+    History,
     Minus,
     Plus,
     ShoppingCart,
@@ -34,6 +35,8 @@ interface Props {
     selectedCustomer: CustomerOption | null;
     setSelectedCustomer: (cust: CustomerOption | null) => void;
     onOpenPayment: () => void;
+    onOpenHistory?: () => void;
+    historyCount?: number;
     processing: boolean;
 }
 
@@ -49,6 +52,8 @@ export function PosCart({
     selectedCustomer,
     setSelectedCustomer,
     onOpenPayment,
+    onOpenHistory,
+    historyCount = 0,
     processing,
 }: Props) {
     const [custQuery, setCustQuery] = useState('');
@@ -106,17 +111,31 @@ export function PosCart({
                         {totalItems}
                     </Badge>
                 </div>
-                {cart.length > 0 && (
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={clearCart}
-                        className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
-                    >
-                        Kosongkan
-                    </Button>
-                )}
+                <div className="flex items-center gap-1">
+                    {cart.length > 0 && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={clearCart}
+                            className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+                        >
+                            Kosongkan
+                        </Button>
+                    )}
+                    {onOpenHistory && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={onOpenHistory}
+                            title={`Riwayat Hari Ini (${historyCount})`}
+                            className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                        >
+                            <History className="h-4 w-4" />
+                        </Button>
+                    )}
+                </div>
             </div>
 
             {/* Pelanggan Opsional */}

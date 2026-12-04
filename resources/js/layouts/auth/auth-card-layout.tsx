@@ -1,6 +1,5 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import type { PropsWithChildren } from 'react';
-import AppLogoIcon from '@/components/app-logo-icon';
 import { useFlashToast } from '@/hooks/use-flash-toast';
 import { home } from '@/routes';
 import { ShieldCheck, Cpu, Database, Laptop } from 'lucide-react';
@@ -15,6 +14,9 @@ export default function AuthCardLayout({
     description?: string;
 }>) {
     useFlashToast();
+    const { name, storeBranding } = usePage<any>().props;
+    const storeName: string = storeBranding?.name || name || 'Anugerah Computer';
+    const logoPath: string | null = storeBranding?.logo_path || null;
 
     return (
         <div className="dark flex min-h-screen bg-background text-foreground selection:bg-primary/30 selection:text-primary-foreground">
@@ -28,12 +30,18 @@ export default function AuthCardLayout({
                 {/* Background Pattern */}
                 <div className="absolute inset-0 opacity-[0.02] bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-white via-transparent to-transparent bg-[length:20px_20px] pointer-events-none" />
                 
-                <div className="relative z-10 flex items-center gap-3 font-bold text-2xl tracking-tight text-white">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-primary/50 text-primary-foreground shadow-lg shadow-primary/20">
-                        <Laptop className="size-6" />
-                    </div>
-                    Anugerah Computer
-                </div>
+                <Link href={home()} className="relative z-10 flex items-center gap-3 font-bold text-2xl tracking-tight text-white">
+                    {logoPath ? (
+                        <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-2xl border border-white/15 bg-white/10 p-1.5 backdrop-blur-md">
+                            <img src={logoPath} alt={storeName} className="h-full w-full object-contain" />
+                        </div>
+                    ) : (
+                        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-primary/50 text-primary-foreground shadow-lg shadow-primary/20">
+                            <Laptop className="size-6" />
+                        </div>
+                    )}
+                    {storeName}
+                </Link>
 
                 <div className="relative z-10 max-w-lg">
                     <h1 className="text-5xl font-black mb-6 leading-tight tracking-tight text-white">
@@ -66,7 +74,7 @@ export default function AuthCardLayout({
                 </div>
 
                 <div className="relative z-10 text-sm text-zinc-500 font-medium">
-                    &copy; {new Date().getFullYear()} Anugerah Computer. Hak Cipta Dilindungi.
+                    &copy; {new Date().getFullYear()} {storeName}. Hak Cipta Dilindungi.
                 </div>
             </div>
 
@@ -78,12 +86,18 @@ export default function AuthCardLayout({
                     href={home()}
                     className="flex lg:hidden flex-col items-center gap-4 mb-10 font-medium group transition-transform hover:scale-105"
                 >
-                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-primary/50 text-white shadow-lg shadow-primary/20 ring-1 ring-white/10">
-                        <Laptop className="size-8" />
-                    </div>
+                    {logoPath ? (
+                        <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-white/15 bg-white/10 p-2 backdrop-blur-md">
+                            <img src={logoPath} alt={storeName} className="h-full w-full object-contain" />
+                        </div>
+                    ) : (
+                        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-primary/50 text-white shadow-lg shadow-primary/20 ring-1 ring-white/10">
+                            <Laptop className="size-8" />
+                        </div>
+                    )}
                     <div className="text-center">
-                        <h1 className="text-3xl font-black tracking-tight text-white">
-                            Anugerah ERP
+                        <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">
+                            {storeName}
                         </h1>
                     </div>
                 </Link>

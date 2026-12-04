@@ -1,6 +1,7 @@
 import { Head, router } from '@inertiajs/react';
+import { useEcho } from '@laravel/echo-react';
 import axios from 'axios';
-import { History, Printer, TrendingUp } from 'lucide-react';
+import { History, Printer } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -17,7 +18,6 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import Heading from '@/components/ui/heading';
 import AppLayout from '@/layouts/app-layout';
 import type {
     CartItem,
@@ -62,11 +62,6 @@ export default function PosIndex({ todayTransactions = [], storeInfo }: PosPageP
     const change = Math.max(0, paidAmount - finalAmount);
     const isPaymentValid = paidAmount >= finalAmount && cart.length > 0;
 
-    const todayRevenue = useMemo(
-        () => todayTransactions.reduce((sum, tx) => sum + Number(tx.final_amount || 0), 0),
-        [todayTransactions],
-    );
-
     // Clamp diskon otomatis & reset saat keranjang kosong
     useEffect(() => {
         if (cart.length === 0) {
@@ -103,6 +98,11 @@ export default function PosIndex({ todayTransactions = [], storeInfo }: PosPageP
             }
         });
     }, []);
+
+    // Sinkronisasi katalog POS real-time saat ada booking online baru atau perubahan status booking
+    useEcho('admin.notifications', '.booking.crud', () => {
+        setRefreshKey((k) => k + 1);
+    });
 
     // Fetch katalog barang secara asinkron
     useEffect(() => {
@@ -292,34 +292,8 @@ export default function PosIndex({ todayTransactions = [], storeInfo }: PosPageP
     return (
         <>
             <Head title="Kasir Retail (POS)" />
-            <div className="flex flex-col gap-4 p-4 md:p-6 lg:h-[calc(100vh-4.5rem)] lg:min-h-[560px]">
-                {/* Header Standar + Ringkasan Omzet Hari Ini */}
-                <div className="flex shrink-0 flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                    <Heading
-                        title="Kasir Retail (POS)"
-                        description="Pilih barang di kiri, atur pesanan di kanan, lalu tekan F2 atau klik Bayar."
-                    />
-                    <div className="flex flex-wrap items-center gap-2">
-                        <div className="inline-flex h-8 items-center gap-2 rounded-lg border bg-card px-3 text-xs shadow-2xs">
-                            <TrendingUp className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                            <span className="text-muted-foreground">Omzet Hari Ini:</span>
-                            <span className="font-mono font-bold text-foreground">
-                                {formatRupiah(todayRevenue)}
-                            </span>
-                        </div>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setIsHistoryOpen(true)}
-                        >
-                            <History className="mr-2 h-4 w-4" />
-                            Riwayat ({todayTransactions.length})
-                        </Button>
-                    </div>
-                </div>
-
-                {/* Split Workspace 2 Panel Standar POS */}
+            <div className="flex flex-col p-4 md:p-5 lg:h-[calc(100vh-4rem)] lg:min-h-[540px]">
+                {/* Split Workspace 2 Panel Full-Canvas Standar POS */}
                 <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
                     <PosCatalog
                         searchQuery={searchQuery}
@@ -342,6 +316,8 @@ export default function PosIndex({ todayTransactions = [], storeInfo }: PosPageP
                         selectedCustomer={selectedCustomer}
                         setSelectedCustomer={setSelectedCustomer}
                         onOpenPayment={handleOpenPayment}
+                        onOpenHistory={() => setIsHistoryOpen(true)}
+                        historyCount={todayTransactions.length}
                         processing={processing}
                     />
                 </div>

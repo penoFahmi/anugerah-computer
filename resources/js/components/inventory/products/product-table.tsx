@@ -1,5 +1,8 @@
 import { usePage } from '@inertiajs/react';
 import {
+    ChevronLeft,
+    ChevronRight,
+    ExternalLink,
     Eye,
     Image as ImageIcon,
     Pencil,
@@ -32,7 +35,32 @@ export function ProductTable({ products }: { products: PaginatedData<Product> })
     const canManage = isAdmin || roles.includes('pegawai');
 
     const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
+    const [previewImageIdx, setPreviewImageIdx] = useState(0);
     const [editProduct, setEditProduct] = useState<Product | null>(null);
+
+    const openPreview = (p: Product) => {
+        setPreviewImageIdx(0);
+        setPreviewProduct(p);
+    };
+
+    const getProductGallery = (p: Product) => {
+        if (p.images && p.images.length > 0) {
+            return p.images;
+        }
+        if (p.image_path) {
+            return [
+                {
+                    id: 0,
+                    image_path: p.image_path,
+                    url: `/storage/${p.image_path}`,
+                    caption: 'Tampak Depan',
+                    sort_order: 0,
+                    is_primary: true,
+                },
+            ];
+        }
+        return [];
+    };
     const [alertConfig, setAlertConfig] = useState<{
         open: boolean;
         type: 'delete' | null;
@@ -115,8 +143,8 @@ export function ProductTable({ products }: { products: PaginatedData<Product> })
                                     <TableCell>
                                         <button
                                             type="button"
-                                            onClick={() => setPreviewProduct(p)}
-                                            className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-md border bg-muted transition-opacity hover:opacity-80"
+                                            onClick={() => openPreview(p)}
+                                            className="relative flex aspect-[4/3] w-16 items-center justify-center overflow-hidden rounded-md border bg-muted transition-opacity hover:opacity-80"
                                         >
                                             {p.image_path ? (
                                                 <img
@@ -127,12 +155,17 @@ export function ProductTable({ products }: { products: PaginatedData<Product> })
                                             ) : (
                                                 <ImageIcon className="h-5 w-5 text-muted-foreground/50" />
                                             )}
+                                            {(p.images?.length ?? 0) > 1 && (
+                                                <span className="absolute right-0.5 bottom-0.5 rounded bg-black/75 px-1 font-mono text-xs leading-4 text-white">
+                                                    {p.images?.length}
+                                                </span>
+                                            )}
                                         </button>
                                     </TableCell>
                                     <TableCell className="max-w-[300px]">
                                         <button
                                             type="button"
-                                            onClick={() => setPreviewProduct(p)}
+                                            onClick={() => openPreview(p)}
                                             className="text-left text-sm font-semibold text-foreground hover:text-primary hover:underline"
                                         >
                                             {p.name}
@@ -181,7 +214,7 @@ export function ProductTable({ products }: { products: PaginatedData<Product> })
                                                         size="icon"
                                                         variant="ghost"
                                                         className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                                                        onClick={() => setPreviewProduct(p)}
+                                                        onClick={() => openPreview(p)}
                                                     >
                                                         <Eye className="h-4 w-4" />
                                                     </Button>
@@ -249,109 +282,190 @@ export function ProductTable({ products }: { products: PaginatedData<Product> })
                 open={Boolean(previewProduct)}
                 onOpenChange={(val) => !val && setPreviewProduct(null)}
             >
-                <DialogContent className="sm:max-w-[560px]">
-                    {previewProduct && (
-                        <>
-                            <DialogHeader>
-                                <div className="flex items-center justify-between gap-2 pr-6">
-                                    <DialogTitle className="text-base">{previewProduct.name}</DialogTitle>
-                                    {getStatusBadge(previewProduct.status)}
-                                </div>
-                                <DialogDescription className="text-xs">
-                                    {previewProduct.brand || 'Unit Laptop'} • Garansi{' '}
-                                    {previewProduct.warranty_days} hari
-                                </DialogDescription>
-                            </DialogHeader>
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[600px]">
+                    {previewProduct && (() => {
+                        const gallery = getProductGallery(previewProduct);
+                        const activeImg = gallery[previewImageIdx] ?? gallery[0] ?? null;
 
-                            <div className="space-y-4">
-                                {previewProduct.image_path ? (
-                                    <div className="overflow-hidden rounded-lg border bg-muted">
-                                        <img
-                                            src={`/storage/${previewProduct.image_path}`}
-                                            alt={previewProduct.name}
-                                            className="max-h-64 w-full object-contain"
-                                        />
+                        return (
+                            <>
+                                <DialogHeader>
+                                    <div className="flex items-center justify-between gap-2 pr-6">
+                                        <DialogTitle className="text-base">{previewProduct.name}</DialogTitle>
+                                        {getStatusBadge(previewProduct.status)}
                                     </div>
-                                ) : (
-                                    <div className="flex h-36 items-center justify-center rounded-lg border bg-muted/40 text-xs text-muted-foreground">
-                                        <ImageIcon className="mr-2 h-5 w-5 opacity-50" />
-                                        Belum ada foto unit
-                                    </div>
-                                )}
+                                    <DialogDescription className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                        <span>
+                                            {previewProduct.brand || 'Unit Laptop'} • Garansi{' '}
+                                            {previewProduct.warranty_days} hari
+                                        </span>
+                                        <a
+                                            href={`/katalog/${previewProduct.slug}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                                        >
+                                            Lihat di Katalog Publik
+                                            <ExternalLink className="h-3 w-3" />
+                                        </a>
+                                    </DialogDescription>
+                                </DialogHeader>
 
-                                <div className="grid grid-cols-2 gap-3 text-xs">
-                                    <div className="rounded-lg border p-2.5">
-                                        <div className="text-muted-foreground">Prosesor</div>
-                                        <div className="mt-0.5 font-medium text-foreground">
-                                            {previewProduct.processor || '-'}
-                                        </div>
-                                    </div>
-                                    <div className="rounded-lg border p-2.5">
-                                        <div className="text-muted-foreground">RAM</div>
-                                        <div className="mt-0.5 font-medium text-foreground">
-                                            {previewProduct.ram || '-'}
-                                        </div>
-                                    </div>
-                                    <div className="rounded-lg border p-2.5">
-                                        <div className="text-muted-foreground">Storage</div>
-                                        <div className="mt-0.5 font-medium text-foreground">
-                                            {previewProduct.storage || '-'}
-                                        </div>
-                                    </div>
-                                    <div className="rounded-lg border p-2.5">
-                                        <div className="text-muted-foreground">VGA / Grafis</div>
-                                        <div className="mt-0.5 font-medium text-foreground">
-                                            {previewProduct.vga || '-'}
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="flex items-center justify-between rounded-lg border bg-muted/40 p-3">
-                                    <div>
-                                        <div className="text-xs text-muted-foreground">Harga Jual</div>
-                                        <div className="font-mono text-lg font-bold text-blue-600 dark:text-blue-400">
-                                            {formatRupiah(previewProduct.selling_price)}
-                                        </div>
-                                    </div>
-                                    {isAdmin && previewProduct.purchase_price !== null && (
-                                        <div className="text-right">
-                                            <div className="text-xs text-muted-foreground">
-                                                HPP / Est. Margin
-                                            </div>
-                                            <div className="font-mono text-sm font-medium text-foreground">
-                                                {formatRupiah(previewProduct.purchase_price)} (
-                                                <span className="text-emerald-600 dark:text-emerald-400">
-                                                    +
-                                                    {formatRupiah(
-                                                        Number(previewProduct.selling_price) -
-                                                            Number(previewProduct.purchase_price),
+                                <div className="space-y-4">
+                                    {activeImg ? (
+                                        <div className="space-y-2">
+                                            <div className="relative aspect-[4/3] overflow-hidden rounded-lg border bg-muted">
+                                                <img
+                                                    src={activeImg.url}
+                                                    alt={activeImg.caption || previewProduct.name}
+                                                    className="h-full w-full object-cover"
+                                                />
+                                                {gallery.length > 1 && (
+                                                    <>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setPreviewImageIdx((prev) =>
+                                                                    prev === 0 ? gallery.length - 1 : prev - 1,
+                                                                )
+                                                            }
+                                                            className="absolute top-1/2 left-2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
+                                                            aria-label="Foto sebelumnya"
+                                                        >
+                                                            <ChevronLeft className="h-4 w-4" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setPreviewImageIdx((prev) =>
+                                                                    prev === gallery.length - 1 ? 0 : prev + 1,
+                                                                )
+                                                            }
+                                                            className="absolute top-1/2 right-2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
+                                                            aria-label="Foto berikutnya"
+                                                        >
+                                                            <ChevronRight className="h-4 w-4" />
+                                                        </button>
+                                                    </>
+                                                )}
+                                                <div className="absolute right-2 bottom-2 left-2 flex items-center justify-between gap-2">
+                                                    {activeImg.caption ? (
+                                                        <span className="rounded bg-black/65 px-2 py-0.5 text-xs text-white">
+                                                            {activeImg.caption}
+                                                        </span>
+                                                    ) : (
+                                                        <span />
                                                     )}
-                                                </span>
-                                                )
+                                                    <span className="rounded bg-black/65 px-2 py-0.5 font-mono text-xs text-white">
+                                                        {previewImageIdx + 1} / {gallery.length}
+                                                    </span>
+                                                </div>
                                             </div>
+
+                                            {gallery.length > 1 && (
+                                                <div className="flex gap-2 overflow-x-auto pb-1">
+                                                    {gallery.map((img, i) => (
+                                                        <button
+                                                            key={`${img.id}-${i}`}
+                                                            type="button"
+                                                            onClick={() => setPreviewImageIdx(i)}
+                                                            className={`aspect-[4/3] w-16 shrink-0 overflow-hidden rounded-md border transition-all ${
+                                                                i === previewImageIdx
+                                                                    ? 'ring-2 ring-primary'
+                                                                    : 'opacity-65 hover:opacity-100'
+                                                            }`}
+                                                        >
+                                                            <img
+                                                                src={img.url}
+                                                                alt={img.caption || `Angle ${i + 1}`}
+                                                                className="h-full w-full object-cover"
+                                                            />
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+                                    ) : (
+                                        <div className="flex h-36 items-center justify-center rounded-lg border bg-muted/40 text-xs text-muted-foreground">
+                                            <ImageIcon className="mr-2 h-5 w-5 opacity-50" />
+                                            Belum ada foto unit
+                                        </div>
+                                    )}
+
+                                    <div className="grid grid-cols-2 gap-3 text-xs">
+                                        <div className="rounded-lg border p-2.5">
+                                            <div className="text-muted-foreground">Prosesor</div>
+                                            <div className="mt-0.5 font-medium text-foreground">
+                                                {previewProduct.processor || '-'}
+                                            </div>
+                                        </div>
+                                        <div className="rounded-lg border p-2.5">
+                                            <div className="text-muted-foreground">RAM</div>
+                                            <div className="mt-0.5 font-medium text-foreground">
+                                                {previewProduct.ram || '-'}
+                                            </div>
+                                        </div>
+                                        <div className="rounded-lg border p-2.5">
+                                            <div className="text-muted-foreground">Storage</div>
+                                            <div className="mt-0.5 font-medium text-foreground">
+                                                {previewProduct.storage || '-'}
+                                            </div>
+                                        </div>
+                                        <div className="rounded-lg border p-2.5">
+                                            <div className="text-muted-foreground">VGA / Grafis</div>
+                                            <div className="mt-0.5 font-medium text-foreground">
+                                                {previewProduct.vga || '-'}
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex items-center justify-between rounded-lg border bg-muted/40 p-3">
+                                        <div>
+                                            <div className="text-xs text-muted-foreground">Harga Jual</div>
+                                            <div className="font-mono text-lg font-bold text-blue-600 dark:text-blue-400">
+                                                {formatRupiah(previewProduct.selling_price)}
+                                            </div>
+                                        </div>
+                                        {isAdmin && previewProduct.purchase_price !== null && (
+                                            <div className="text-right">
+                                                <div className="text-xs text-muted-foreground">
+                                                    HPP / Est. Margin
+                                                </div>
+                                                <div className="font-mono text-sm font-medium text-foreground">
+                                                    {formatRupiah(previewProduct.purchase_price)} (
+                                                    <span className="text-emerald-600 dark:text-emerald-400">
+                                                        +
+                                                        {formatRupiah(
+                                                            Number(previewProduct.selling_price) -
+                                                                Number(previewProduct.purchase_price),
+                                                        )}
+                                                    </span>
+                                                    )
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {previewProduct.condition_notes && (
+                                        <div className="rounded-lg border p-3 text-xs">
+                                            <div className="mb-1 font-semibold text-foreground">
+                                                Catatan Kondisi / Kelengkapan
+                                            </div>
+                                            <p className="leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                                                {previewProduct.condition_notes}
+                                            </p>
                                         </div>
                                     )}
                                 </div>
-
-                                {previewProduct.condition_notes && (
-                                    <div className="rounded-lg border p-3 text-xs">
-                                        <div className="mb-1 font-semibold text-foreground">
-                                            Catatan Kondisi / Kelengkapan
-                                        </div>
-                                        <p className="leading-relaxed whitespace-pre-wrap text-muted-foreground">
-                                            {previewProduct.condition_notes}
-                                        </p>
-                                    </div>
-                                )}
-                            </div>
-                        </>
-                    )}
+                            </>
+                        );
+                    })()}
                 </DialogContent>
             </Dialog>
 
             {/* Modal Edit */}
             <Dialog open={Boolean(editProduct)} onOpenChange={(val) => !val && setEditProduct(null)}>
-                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[700px]">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[780px]">
                     <DialogHeader>
                         <DialogTitle>Edit Data Laptop Bekas</DialogTitle>
                     </DialogHeader>

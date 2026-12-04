@@ -49,17 +49,9 @@ export function ProductList({ products, onBook }: ProductListProps) {
                     <p className="mt-3 max-w-sm text-base text-muted-foreground">Maaf, saat ini belum ada stok laptop yang tersedia di etalase kami.</p>
                 </motion.div>
             ) : (
-                <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:gap-8">
-                    {products.map((laptop, index) => (
-                        <motion.div
-                            key={laptop.id}
-                            initial={{ opacity: 0, y: 30 }}
-                            whileInView={{ opacity: 1, y: 0 }}
-                            viewport={{ once: true }}
-                            transition={{ delay: index * 0.1, duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-                        >
-                            <ProductCard laptop={laptop} onBook={onBook} />
-                        </motion.div>
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:gap-7">
+                    {products.map((laptop) => (
+                        <ProductCard key={laptop.id} laptop={laptop} onBook={onBook} />
                     ))}
                 </div>
             )}

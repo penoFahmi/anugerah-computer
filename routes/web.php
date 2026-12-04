@@ -37,6 +37,7 @@ Route::get('/katalog', [LandingController::class, 'catalog'])->name('katalog');
 Route::post('/katalog/book', [LandingController::class, 'bookProduct'])
     ->middleware('throttle:10,1')
     ->name('public.booking.store');
+Route::get('/katalog/{slug}', [LandingController::class, 'showProduct'])->name('katalog.show');
 
 /*
 |--------------------------------------------------------------------------
@@ -134,10 +135,6 @@ Route::middleware(['auth', 'verified', 'is_active'])->group(function () {
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllAsRead'])->name('notifications.read-all');
     Route::delete('/notifications/{id}', [NotificationController::class, 'destroy'])->name('notifications.destroy');
 
-    // Konfigurasi Landing Page (Store Settings)
-    Route::get('settings/store', [StoreSettingController::class, 'index'])->name('settings.store.index');
-    Route::post('settings/store', [StoreSettingController::class, 'update'])->name('settings.store.update');
-
 });
 
 /*
@@ -182,6 +179,10 @@ Route::middleware(['auth', 'verified', 'is_active', 'role:administrator'])->grou
     Route::get('testimonials', [TestimonialController::class, 'index'])->name('admin.testimonials.index');
     Route::patch('testimonials/{testimonial}/status', [TestimonialController::class, 'updateStatus'])->name('admin.testimonials.status');
     Route::delete('testimonials/{testimonial}', [TestimonialController::class, 'destroy'])->name('admin.testimonials.destroy');
+
+    // Konfigurasi Toko & Landing Page (Khusus Administrator)
+    Route::get('settings/store', [StoreSettingController::class, 'index'])->name('settings.store.index');
+    Route::post('settings/store', [StoreSettingController::class, 'update'])->name('settings.store.update');
 });
 
 Route::post('/testimonials', [PublicTestimonialController::class, 'store'])->name('public.testimonials.store');

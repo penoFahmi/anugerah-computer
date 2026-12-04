@@ -13,14 +13,14 @@ const renderIcon = (iconName: string) => {
 
 export function ServicesSection({ services }: { services: any[] }) {
     return (
-        <section id="layanan" className="py-32 relative z-10">
+        <section id="layanan" className="relative z-10 py-16 sm:py-24 lg:py-28">
             <div className="container mx-auto px-4 md:px-6">
                 <motion.div 
                     initial="initial"
                     whileInView="animate"
                     viewport={{ once: true }}
                     variants={fadeUp}
-                    className="mb-20 text-center"
+                    className="mb-12 text-center sm:mb-16"
                 >
                     <h2 className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl">Layanan Kami</h2>
                     <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">Solusi menyeluruh untuk segala kebutuhan komputasi Anda, dari perbaikan ringan hingga upgrade total.</p>

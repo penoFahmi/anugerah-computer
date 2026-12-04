@@ -355,12 +355,15 @@ class TrashController extends Controller
                     break;
 
                 case 'product':
-                    $record = Product::onlyTrashed()->findOrFail($id);
-                    $imagePath = $record->image_path;
+                    $record = Product::onlyTrashed()->with('images')->findOrFail($id);
+                    $imagePaths = $record->images->pluck('image_path')->all();
+                    if ($record->image_path) {
+                        $imagePaths[] = $record->image_path;
+                    }
                     $record->forceDelete();
 
-                    if ($imagePath) {
-                        $cleanPath = ltrim(str_replace('/storage/', '', $imagePath), '/');
+                    foreach (array_unique(array_filter($imagePaths)) as $path) {
+                        $cleanPath = ltrim(str_replace('/storage/', '', $path), '/');
                         Storage::disk('public')->delete($cleanPath);
                     }
                     $message = 'Data Produk telah dihapus secara permanen.';

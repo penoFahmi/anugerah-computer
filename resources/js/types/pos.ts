@@ -64,6 +64,7 @@ export interface PosStoreInfo {
     name: string;
     address: string;
     phone: string;
+    logo_path?: string | null;
 }
 
 export interface PosPageProps extends GlobalPageProps {

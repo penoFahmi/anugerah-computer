@@ -1,4 +1,5 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
     Select,
@@ -18,6 +19,8 @@ type PaginationProps = Pick<
     showPerPageSelector?: boolean;
 };
 
+const VALID_PER_PAGE = ['10', '25', '50', '100', 'all'];
+
 const PER_PAGE_OPTIONS = [
     { value: '10', label: '10 Baris' },
     { value: '25', label: '25 Baris' },
@@ -25,6 +28,36 @@ const PER_PAGE_OPTIONS = [
     { value: '100', label: '100 Baris' },
     { value: 'all', label: 'Semua' },
 ];
+
+function resolvePerPageFromSources(
+    pageUrl: string,
+    filterPerPage?: string | number | null,
+    propPerPage?: string | number | null,
+): string {
+    try {
+        const parsed = new URL(pageUrl, 'http://localhost');
+        const fromUrl = parsed.searchParams.get('per_page');
+        if (fromUrl && VALID_PER_PAGE.includes(fromUrl)) {
+            return fromUrl;
+        }
+    } catch {
+        // ignore invalid URL
+    }
+
+    if (filterPerPage !== undefined && filterPerPage !== null) {
+        const val = String(filterPerPage);
+        if (VALID_PER_PAGE.includes(val)) return val;
+        if (Number(filterPerPage) >= 500) return 'all';
+    }
+
+    if (propPerPage !== undefined && propPerPage !== null) {
+        const val = String(propPerPage);
+        if (VALID_PER_PAGE.includes(val)) return val;
+        if (Number(propPerPage) >= 500) return 'all';
+    }
+
+    return '10';
+}
 
 export default function Pagination({
     links,
@@ -34,28 +67,29 @@ export default function Pagination({
     perPage,
     showPerPageSelector = true,
 }: PaginationProps) {
-    const getCurrentPerPage = (): string => {
-        if (typeof window !== 'undefined') {
-            const params = new URLSearchParams(window.location.search);
-            const fromUrl = params.get('per_page');
-            if (fromUrl && ['10', '25', '50', '100', 'all'].includes(fromUrl)) {
-                return fromUrl;
-            }
-        }
-        if (perPage !== undefined && perPage !== null) {
-            const val = String(perPage);
-            if (['10', '25', '50', '100', 'all'].includes(val)) return val;
-            if (Number(perPage) >= 500) return 'all';
-        }
-        return '10';
-    };
+    const page = usePage<any>();
+    const filterPerPage = page.props?.filters?.per_page ?? null;
 
-    const currentPerPage = getCurrentPerPage();
+    const resolvedPerPage = resolvePerPageFromSources(
+        page.url,
+        filterPerPage,
+        perPage,
+    );
+
+    const [currentPerPage, setCurrentPerPage] = useState<string>(resolvedPerPage);
+
+    useEffect(() => {
+        setCurrentPerPage(resolvedPerPage);
+    }, [resolvedPerPage]);
 
     const handlePerPageChange = (value: string) => {
-        if (typeof window === 'undefined') return;
+        setCurrentPerPage(value);
 
-        const params = new URLSearchParams(window.location.search);
+        const parsed = new URL(
+            page.url || (typeof window !== 'undefined' ? window.location.href : '/'),
+            'http://localhost',
+        );
+        const params = new URLSearchParams(parsed.search);
         params.delete('page');
 
         if (value === '10') {
@@ -69,7 +103,7 @@ export default function Pagination({
             queryObj[k] = v;
         });
 
-        router.get(window.location.pathname, queryObj, {
+        router.get(parsed.pathname, queryObj, {
             preserveState: true,
             preserveScroll: true,
             replace: true,

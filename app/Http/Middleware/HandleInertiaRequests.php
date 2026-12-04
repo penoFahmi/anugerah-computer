@@ -35,11 +35,23 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        $storeBranding = \Illuminate\Support\Facades\Cache::remember('store_branding', 86400, function () {
+            $store = \App\Models\StoreSetting::first();
+
+            return [
+                'name' => $store?->store_name ?: config('app.name', 'Anugerah Computer'),
+                'logo_path' => $store?->logo_path ?: null,
+                'address' => $store?->address ?: '',
+                'phone' => $store?->phone ?: '',
+                'whatsapp_url' => $store?->whatsapp_url ?: '',
+            ];
+        });
+
         return [
             ...parent::share($request),
-            'name' => \Illuminate\Support\Facades\Cache::remember('store_name', 86400, fn() => \App\Models\StoreSetting::first()?->store_name ?? config('app.name')),
+            'name' => $storeBranding['name'],
+            'storeBranding' => $storeBranding,
             'auth' => [
-                // 'user' => $request->user(),
                 'user' => $request->user() ? array_merge($request->user()->toArray(), [
                     'roles' => $request->user()->getRoleNames(),
                     'notifications' => $request->user()->notifications()->take(10)->get(),

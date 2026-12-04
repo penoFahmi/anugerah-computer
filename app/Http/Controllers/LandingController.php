@@ -4,63 +4,85 @@ namespace App\Http\Controllers;
 
 use App\Enums\BookingStatus;
 use App\Enums\ProductStatus;
+use App\Events\OnlineBookingBroadcast;
 use App\Models\OnlineBooking;
 use App\Models\Product;
+use App\Models\ProductImage;
 use App\Models\StoreSetting;
 use App\Models\Testimonial;
+use App\Models\User;
+use App\Notifications\OnlineBookingNotification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Inertia\Inertia;
+use Inertia\Response;
 
 /**
  * Public Landing Page Controller
- * Manages the public-facing website, including the homepage, catalog, and testimonials.
+ * Manages the public-facing website, including the homepage, catalog, product detail, and testimonials.
  * Requires no authentication.
  */
 class LandingController extends Controller
 {
+    /**
+     * Format ringkas kartu produk untuk Beranda, Katalog, dan Rekomendasi.
+     *
+     * @return array<string, mixed>
+     */
+    private function formatCardProduct(Product $product): array
+    {
+        $specs = collect([$product->processor, $product->ram, $product->storage, $product->vga])
+            ->filter()
+            ->join(' • ');
+
+        $primaryImage = $product->images->first()?->image_path ?? $product->image_path;
+        $imagesCount = $product->images->count();
+        if ($imagesCount === 0 && $product->image_path) {
+            $imagesCount = 1;
+        }
+
+        return [
+            'id' => $product->id,
+            'slug' => $product->slug,
+            'name' => $product->name,
+            'brand' => $product->brand,
+            'specs' => $specs ?: 'Spesifikasi tidak tersedia',
+            'price' => 'Rp '.number_format((float) $product->selling_price, 0, ',', '.'),
+            'status' => $product->status->value,
+            'warranty_days' => (int) $product->warranty_days,
+            'image' => $primaryImage ? asset('storage/'.$primaryImage) : null,
+            'images_count' => $imagesCount,
+        ];
+    }
+
     /**
      * Display the landing page with products.
      */
     public function index()
     {
         $products = Product::query()
-            ->where('status', ProductStatus::READY)
+            ->with('images')
+            ->orderByRaw("
+                CASE
+                    WHEN status = 'ready' THEN 1
+                    WHEN status = 'booked' THEN 2
+                    ELSE 3
+                END
+            ")
             ->latest()
             ->take(6)
-            ->get([
-                'id',
-                'name',
-                'brand',
-                'processor',
-                'ram',
-                'storage',
-                'vga',
-                'selling_price',
-                'status',
-                'image_path',
-            ]);
+            ->get();
 
-        // We can map specs into a formatted string to keep frontend simpler,
-        // or just pass raw data and let the frontend format it.
-        $formattedProducts = $products->map(function ($product) {
-            $specs = collect([$product->processor, $product->ram, $product->storage, $product->vga])
-                ->filter()
-                ->join(', ');
+        $formattedProducts = $products
+            ->map(fn (Product $product) => $this->formatCardProduct($product))
+            ->values()
+            ->all();
 
-            return [
-                'id' => $product->id,
-                'name' => $product->name,
-                'specs' => $specs ?: 'Spesifikasi tidak tersedia',
-                'price' => 'Rp '.number_format((float) $product->selling_price, 0, ',', '.'),
-                'status' => $product->status->value,
-                'image' => $product->image_path ? asset('storage/' . $product->image_path) : null,
-            ];
-        });
-
-        $store = \App\Models\StoreSetting::first();
-        $testimonials = \App\Models\Testimonial::where('status', 'approved')->latest()->get();
+        $store = StoreSetting::first();
+        $testimonials = Testimonial::where('status', 'approved')->latest()->get();
 
         return Inertia::render('welcome', [
             'products' => $formattedProducts,
@@ -74,7 +96,7 @@ class LandingController extends Controller
      */
     public function catalog(Request $request)
     {
-        $query = Product::query();
+        $query = Product::query()->with('images');
 
         // Filter: Search
         if ($request->filled('q')) {
@@ -90,8 +112,13 @@ class LandingController extends Controller
         }
 
         // Filter: Brand
-        if ($request->filled('brand')) {
+        if ($request->filled('brand') && $request->brand !== 'all') {
             $query->where('brand', $request->brand);
+        }
+
+        // Filter: Status
+        if ($request->filled('status') && in_array($request->status, ['ready', 'booked', 'sold'], true)) {
+            $query->where('status', $request->status);
         }
 
         // Order by Status (READY first, then others) and Latest
@@ -107,25 +134,14 @@ class LandingController extends Controller
             ->withQueryString();
 
         // Transform the collection items while keeping pagination intact
-        $products->through(function ($product) {
-            $specs = collect([$product->processor, $product->ram, $product->storage, $product->vga])
-                ->filter()
-                ->join(', ');
-
-            return [
-                'id' => $product->id,
-                'name' => $product->name,
-                'specs' => $specs ?: 'Spesifikasi tidak tersedia',
-                'price' => 'Rp '.number_format((float) $product->selling_price, 0, ',', '.'),
-                'status' => $product->status->value,
-                'image' => $product->image_path ? asset('storage/' . $product->image_path) : null,
-            ];
-        });
+        $products->through(fn (Product $product) => $this->formatCardProduct($product));
 
         // Get unique brands for the filter dropdown
         $brands = Product::select('brand')
             ->distinct()
             ->whereNotNull('brand')
+            ->where('brand', '!=', '')
+            ->orderBy('brand')
             ->pluck('brand');
 
         $store = StoreSetting::first();
@@ -133,7 +149,75 @@ class LandingController extends Controller
         return Inertia::render('catalog', [
             'products' => $products,
             'brands' => $brands,
-            'filters' => $request->only(['q', 'brand']),
+            'filters' => $request->only(['q', 'brand', 'status']),
+            'store' => $store,
+        ]);
+    }
+
+    /**
+     * Display the public product detail page with multi-angle swipe gallery, full specs,
+     * and Web Booking + WhatsApp ordering options.
+     */
+    public function showProduct(string $slug): Response
+    {
+        $product = Product::query()
+            ->with('images')
+            ->where('slug', $slug)
+            ->firstOrFail();
+
+        $gallery = $product->images->map(fn (ProductImage $img) => [
+            'id' => $img->id,
+            'url' => asset('storage/'.$img->image_path),
+            'caption' => $img->caption,
+            'is_primary' => (bool) $img->is_primary,
+        ])->values()->all();
+
+        if (empty($gallery) && $product->image_path) {
+            $gallery = [[
+                'id' => 0,
+                'url' => asset('storage/'.$product->image_path),
+                'caption' => 'Tampak Depan',
+                'is_primary' => true,
+            ]];
+        }
+
+        $specs = collect([$product->processor, $product->ram, $product->storage, $product->vga])
+            ->filter()
+            ->join(' • ');
+
+        $relatedProducts = Product::query()
+            ->with('images')
+            ->where('id', '!=', $product->id)
+            ->where('status', ProductStatus::READY)
+            ->orderByRaw('CASE WHEN brand = ? THEN 0 ELSE 1 END', [$product->brand ?? ''])
+            ->latest()
+            ->take(3)
+            ->get()
+            ->map(fn (Product $item) => $this->formatCardProduct($item));
+
+        $store = StoreSetting::first();
+
+        return Inertia::render('catalog-detail', [
+            'product' => [
+                'id' => $product->id,
+                'slug' => $product->slug,
+                'name' => $product->name,
+                'brand' => $product->brand,
+                'processor' => $product->processor,
+                'ram' => $product->ram,
+                'storage' => $product->storage,
+                'vga' => $product->vga,
+                'specs' => $specs ?: 'Spesifikasi tidak tersedia',
+                'condition_notes' => $product->condition_notes,
+                'price' => 'Rp '.number_format((float) $product->selling_price, 0, ',', '.'),
+                'raw_price' => (float) $product->selling_price,
+                'warranty_days' => (int) $product->warranty_days,
+                'status' => $product->status->value,
+                'image' => $gallery[0]['url'] ?? null,
+                'images_count' => count($gallery),
+                'images' => $gallery,
+            ],
+            'relatedProducts' => $relatedProducts,
             'store' => $store,
         ]);
     }
@@ -210,6 +294,25 @@ class LandingController extends Controller
             /** @var Product $product */
             $product = $result['product'];
             $expiresAt = $result['expires_at'];
+
+            // Kirim notifikasi lonceng (database + Reverb broadcast) ke Administrator & Pegawai aktif
+            // serta broadcast event real-time ke halaman /sales/online (aman bila Reverb sedang offline).
+            try {
+                $recipients = User::role(['administrator', 'pegawai'])
+                    ->where('is_active', true)
+                    ->get();
+
+                if ($recipients->isNotEmpty()) {
+                    Notification::send(
+                        $recipients,
+                        new OnlineBookingNotification($booking, $product->name)
+                    );
+                }
+
+                broadcast(new OnlineBookingBroadcast($booking, 'created', $product->name));
+            } catch (\Throwable $notifyError) {
+                Log::warning('Gagal mengirim notifikasi real-time booking online: '.$notifyError->getMessage());
+            }
 
             Inertia::flash('booking_success', [
                 'booking_number' => $booking->booking_number,

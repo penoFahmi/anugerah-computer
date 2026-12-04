@@ -47,7 +47,14 @@ const defaultStore = {
 export default function LandingPage({ products = [], store: dbStore, testimonials = [] }: LandingProps & { testimonials?: any[] }) {
     useFlashToast();
 
-    const store = dbStore || defaultStore;
+    const store = dbStore
+        ? {
+              ...defaultStore,
+              ...Object.fromEntries(
+                  Object.entries(dbStore).filter(([, v]) => v !== null && v !== ''),
+              ),
+          }
+        : defaultStore;
     const services = Array.isArray(store.services) && store.services.length > 0 ? store.services : defaultStore.services;
     const features = Array.isArray(store.features) && store.features.length > 0 ? store.features : defaultStore.features;
     const sliderImages = Array.isArray(store.slider_images) ? store.slider_images : [];
@@ -63,7 +70,7 @@ export default function LandingPage({ products = [], store: dbStore, testimonial
     }, [sliderImages]);
 
     return (
-        <div className="dark relative min-h-screen bg-background font-sans text-foreground selection:bg-primary/30 selection:text-primary-foreground overflow-x-hidden">
+        <div className="dark relative min-h-screen overflow-x-clip bg-background font-sans text-foreground selection:bg-primary/30 selection:text-primary-foreground">
             <Head title={`Beranda | ${store.store_name}`} />
 
             {/* Glowing Abstract Background Elements */}
@@ -80,7 +87,7 @@ export default function LandingPage({ products = [], store: dbStore, testimonial
             <ServicesSection services={services} />
             
             {/* Dynamic Catalog Section */}
-            <section id="katalog" className="py-32 relative z-10">
+            <section id="katalog" className="relative z-10 py-16 sm:py-24 lg:py-28">
                 <div className="absolute inset-0 bg-gradient-to-b from-transparent via-primary/5 to-transparent z-0" />
                 <div className="relative z-10">
                     <ProductList products={products} onBook={(selected) => setBookingLaptop(selected)} />

@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import type { PropsWithChildren } from 'react';
 import Heading from '@/components/ui/heading';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ const sidebarNavItems: NavItem[] = [
         title: 'Pengaturan Toko',
         href: '/settings/store',
         icon: null,
+        roles: ['administrator'],
     },
     {
         title: 'Keamanan',
@@ -35,6 +36,12 @@ const sidebarNavItems: NavItem[] = [
 
 export default function SettingsLayout({ children }: PropsWithChildren) {
     const { isCurrentOrParentUrl } = useCurrentUrl();
+    const { auth } = usePage<any>().props;
+    const userRoles: string[] = auth?.user?.roles ?? [];
+
+    const visibleNavItems = sidebarNavItems.filter(
+        (item) => !item.roles || item.roles.some((role) => userRoles.includes(role)),
+    );
 
     return (
         <div className="px-4 py-6">
@@ -49,7 +56,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                         className="flex flex-col space-y-1 space-x-0"
                         aria-label="Settings"
                     >
-                        {sidebarNavItems.map((item, index) => (
+                        {visibleNavItems.map((item, index) => (
                             <Button
                                 key={`${toUrl(item.href)}-${index}`}
                                 size="sm"

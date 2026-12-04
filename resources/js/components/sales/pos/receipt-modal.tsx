@@ -59,6 +59,13 @@ export function ReceiptModal({ isOpen, onClose, invoice, storeInfo }: Props) {
                 {/* Struk Area */}
                 <div className="mt-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 font-mono text-xs dark:border-slate-700 dark:bg-slate-900/50">
                     <div className="mb-3 border-b border-dashed border-slate-300 pb-3 text-center dark:border-slate-700">
+                        {storeInfo?.logo_path && (
+                            <img
+                                src={storeInfo.logo_path}
+                                alt={storeInfo.name}
+                                className="mx-auto mb-1.5 max-h-10 w-auto object-contain"
+                            />
+                        )}
                         <div className="text-sm font-bold tracking-wider uppercase">
                             {storeInfo?.name || 'Anugerah Computer'}
                         </div>

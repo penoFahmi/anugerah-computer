@@ -1,4 +1,5 @@
 import { Head, router, usePage } from '@inertiajs/react';
+import { useEcho } from '@laravel/echo-react';
 import {
     Bookmark,
     CheckCircle2,
@@ -39,6 +40,14 @@ export default function ProductList({ products, summary, filters }: ProductPageP
     const [filterState, setFilterState] = useState({
         search: filters.search ?? '',
         filter_status: filters.filter_status ?? 'all',
+    });
+
+    // Auto-refresh status unit (Ready / Di-Booking / Terjual) & KPI secara real-time
+    useEcho('admin.notifications', '.booking.crud', () => {
+        router.reload({
+            preserveScroll: true,
+            preserveState: true,
+        });
     });
 
     useEffect(() => {
@@ -110,7 +119,7 @@ export default function ProductList({ products, summary, filters }: ProductPageP
                                     Tambah Laptop
                                 </Button>
                             </DialogTrigger>
-                            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[700px]">
+                            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[780px]">
                                 <DialogHeader>
                                     <DialogTitle>Input Data Laptop Bekas</DialogTitle>
                                 </DialogHeader>

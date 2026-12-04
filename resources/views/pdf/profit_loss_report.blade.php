@@ -30,9 +30,21 @@
     </style>
 </head>
 <body>
+    @php($storeLogoData = $store?->logoBase64())
     <div class="header">
-        <h1>{{ $store?->store_name ?? 'Anugerah Computer' }} — Laporan Laba Rugi ({{ $year }})</h1>
-        <p>{{ $store?->address ?? 'Pontianak, Kalimantan Barat' }} &bull; {{ $store?->phone ?? '' }}</p>
+        <table style="width: 100%; border-collapse: collapse;">
+            <tr>
+                @if($storeLogoData)
+                    <td style="width: 52px; vertical-align: middle; padding-right: 10px;">
+                        <img src="{{ $storeLogoData }}" alt="{{ $store?->store_name }}" style="max-height: 40px; max-width: 48px; width: auto;">
+                    </td>
+                @endif
+                <td style="vertical-align: middle;">
+                    <h1>{{ $store?->store_name ?? 'Anugerah Computer' }} — Laporan Laba Rugi ({{ $year }})</h1>
+                    <p>{{ $store?->address ?? 'Pontianak, Kalimantan Barat' }} @if($store?->phone) &bull; {{ $store->phone }} @endif</p>
+                </td>
+            </tr>
+        </table>
     </div>
 
     <table class="meta">

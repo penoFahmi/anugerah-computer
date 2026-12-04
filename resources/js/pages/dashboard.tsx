@@ -1,4 +1,5 @@
 import { Head, router, usePage } from '@inertiajs/react';
+import { useEcho } from '@laravel/echo-react';
 import {
     ArrowUpRight,
     ArrowDownRight,
@@ -10,6 +11,7 @@ import {
     Calendar,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { useDebouncedCallback } from 'use-debounce';
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import AppLayout from '@/layouts/app-layout';
@@ -54,6 +56,22 @@ export default function Dashboard({
     chart_data
 }: DashboardProps) {
     const user = usePage().props.auth.user;
+
+    // Auto-refresh ringan (debounce 2 detik) saat ada update servis atau booking online
+    const refreshDashboard = useDebouncedCallback(() => {
+        router.reload({
+            preserveScroll: true,
+            preserveState: true,
+        });
+    }, 2000);
+
+    useEcho('admin.notifications', '.service.crud', () => {
+        refreshDashboard();
+    });
+
+    useEcho('admin.notifications', '.booking.crud', () => {
+        refreshDashboard();
+    });
 
     const formatCurrency = (amount: number) => {
         return new Intl.NumberFormat('id-ID', {

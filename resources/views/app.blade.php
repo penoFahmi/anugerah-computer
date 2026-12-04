@@ -31,9 +31,34 @@
             }
         </style>
 
-        <link rel="icon" href="/favicon.ico" sizes="any">
-        <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-        <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+        @php
+            $branding = null;
+            try {
+                $branding = \Illuminate\Support\Facades\Cache::remember('store_branding', 86400, function () {
+                    $s = \App\Models\StoreSetting::first();
+                    return [
+                        'name' => $s?->store_name ?: config('app.name', 'Anugerah Computer'),
+                        'logo_path' => $s?->logo_path ?: null,
+                        'address' => $s?->address ?: '',
+                        'phone' => $s?->phone ?: '',
+                        'whatsapp_url' => $s?->whatsapp_url ?: '',
+                    ];
+                });
+            } catch (\Throwable) {
+                $branding = null;
+            }
+            $dynamicLogo = $branding['logo_path'] ?? null;
+            $dynamicStoreName = $branding['name'] ?? config('app.name', 'Anugerah Computer');
+        @endphp
+
+        @if ($dynamicLogo)
+            <link rel="icon" href="{{ $dynamicLogo }}">
+            <link rel="apple-touch-icon" href="{{ $dynamicLogo }}">
+        @else
+            <link rel="icon" href="/favicon.ico" sizes="any">
+            <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+            <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+        @endif
 
         <link rel="preconnect" href="https://fonts.bunny.net">
         <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600" rel="stylesheet" />
@@ -41,7 +66,7 @@
         @viteReactRefresh
         @vite(['resources/css/app.css', 'resources/js/app.tsx', "resources/js/pages/{$page['component']}.tsx"])
         <x-inertia::head>
-            <title>{{ config('app.name', 'Laravel') }}</title>
+            <title>{{ $dynamicStoreName }}</title>
         </x-inertia::head>
     </head>
     <body class="font-sans antialiased">

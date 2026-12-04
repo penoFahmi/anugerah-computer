@@ -18,6 +18,7 @@
         $storeName = $store?->store_name ?: 'ANUGERAH COMPUTER';
         $storeAddress = $store?->address ?: 'Jl. Sepakat 2 Samping Blok E, Ayani 2';
         $storePhone = $store?->phone ?: '';
+        $storeLogoData = $store?->logoBase64();
 
         $statusVal = $order->status->value;
         $isTaken = $statusVal === 'taken';
@@ -220,6 +221,11 @@
 <div class="ticket">
     <!-- HEADER TOKO (DINAMIS DARI STORE SETTINGS) -->
     <div class="header text-center border-bottom p-y">
+        @if($storeLogoData)
+            <div style="margin-bottom: 4px;">
+                <img src="{{ $storeLogoData }}" alt="{{ $storeName }}" style="max-height: 36px; width: auto;">
+            </div>
+        @endif
         <h2 class="uppercase">{{ $storeName }}</h2>
         <p>{{ $storeAddress }}</p>
         @if($storePhone)

@@ -1,4 +1,5 @@
 import { Head, router, usePage } from '@inertiajs/react';
+import { useEcho } from '@laravel/echo-react';
 import {
     CheckCircle2,
     Clock,
@@ -30,6 +31,14 @@ export default function OnlineBookingList({
     const [filterState, setFilterState] = useState({
         search: filters.search ?? '',
         status: filters.status ?? 'all',
+    });
+
+    // Auto-refresh tabel & KPI Pesanan Daring secara real-time saat ada booking baru / perubahan status
+    useEcho('admin.notifications', '.booking.crud', () => {
+        router.reload({
+            preserveScroll: true,
+            preserveState: true,
+        });
     });
 
     useEffect(() => {

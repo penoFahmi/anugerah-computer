@@ -77,6 +77,7 @@ class PosController extends Controller
                 'name' => $store?->store_name ?: 'Anugerah Computer',
                 'address' => $store?->address ?: '',
                 'phone' => $store?->phone ?: '',
+                'logo_path' => $store?->logo_path ?: null,
             ],
         ]);
     }

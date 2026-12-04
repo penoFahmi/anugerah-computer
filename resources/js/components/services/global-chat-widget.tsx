@@ -3,6 +3,7 @@ import { useEffect, useState, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useEcho } from '@laravel/echo-react';
+import { playNotificationSound } from '@/utils/notification-sound';
 
 interface ChatMessage {
     id: number;
@@ -172,6 +173,11 @@ export function GlobalChatWidget() {
 
     useEcho('admin.notifications', '.chat.new_message', (e: any) => {
         const { isExpanded: currentExpanded, view: currentView, phone: currentPhoneStr } = activeStateRef.current;
+
+        // Putar suara pop lembut setiap kali ada pesan WA masuk dari pelanggan
+        if (e?.chatLog?.direction === 'inbound') {
+            playNotificationSound('message');
+        }
         
         if (!currentExpanded) {
             setHasUnread(true);

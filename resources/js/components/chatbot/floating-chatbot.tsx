@@ -1,3 +1,4 @@
+import { usePage } from '@inertiajs/react';
 import axios from 'axios';
 import { Bot, MessageCircle, Send, User, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -19,13 +20,16 @@ interface ChatMessage {
 }
 
 export function FloatingChatbot() {
+    const { props } = usePage<any>();
+    const storeName: string = props?.storeBranding?.name || props?.name || 'Anugerah Computer';
+
     const [isChatOpen, setIsChatOpen] = useState<boolean>(false);
     const [chatInput, setChatInput] = useState<string>('');
     const [isTyping, setIsTyping] = useState<boolean>(false);
-    const [messages, setMessages] = useState<ChatMessage[]>([
+    const [messages, setMessages] = useState<ChatMessage[]>(() => [
         {
             role: 'assistant',
-            text: 'Halo! Saya Asisten AI Anugerah Computer. Ada yang bisa saya bantu terkait harga laptop atau keluhan servis?',
+            text: `Halo! Saya Asisten AI ${storeName}. Ada yang bisa saya bantu terkait harga laptop atau keluhan servis?`,
         },
     ]);
 

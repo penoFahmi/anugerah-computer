@@ -28,6 +28,7 @@ class StoreServiceOrderRequest extends FormRequest
             // Detail Servis
             'complaint' => ['required', 'string'],
             'equipments' => ['nullable', 'array'],
+            'service_date' => ['nullable', 'date'],
             
             // Pengondisian Teknisi & Biaya
             'is_technician_on_site' => ['boolean'],

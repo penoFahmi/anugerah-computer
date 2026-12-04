@@ -7,9 +7,10 @@ import { Link } from '@inertiajs/react';
 
 interface ProductListProps {
     products: LandingProduct[];
+    onBook?: (laptop: LandingProduct) => void;
 }
 
-export function ProductList({ products }: ProductListProps) {
+export function ProductList({ products, onBook }: ProductListProps) {
     return (
         <div className="container mx-auto px-4 md:px-6">
             <motion.div 
@@ -57,7 +58,7 @@ export function ProductList({ products }: ProductListProps) {
                             viewport={{ once: true }}
                             transition={{ delay: index * 0.1, duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
                         >
-                            <ProductCard laptop={laptop} />
+                            <ProductCard laptop={laptop} onBook={onBook} />
                         </motion.div>
                     ))}
                 </div>

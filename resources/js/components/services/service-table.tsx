@@ -9,8 +9,11 @@ import {
     MapPin,
     Home,
     MoreHorizontal,
+    Clock,
+    Wrench,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { formatIndonesianPhone } from '@/lib/utils';
 import Pagination from '@/components/ui/pagination';
 import {
     DropdownMenu,
@@ -175,32 +178,48 @@ export function ServiceTable({
                                         {rowNumber}
                                     </TableCell>
                                     <TableCell className="py-3">
-                                        <div className="text-sm font-bold text-primary">
+                                        <div className="font-mono text-sm font-bold text-primary">
                                             {item.order_number}
                                         </div>
                                         <div className="mt-0.5 text-xs text-muted-foreground">
                                             {item.created_at}
                                         </div>
+                                        {!['completed', 'taken', 'cancelled', 'returned'].includes(item.status) &&
+                                            (item.days_in_store ?? 0) >= 3 && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className={`mt-1 gap-1 text-xs font-medium shadow-none ${
+                                                        (item.days_in_store ?? 0) >= 7
+                                                            ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
+                                                            : 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                                                    }`}
+                                                >
+                                                    <Clock className="h-3 w-3" />
+                                                    {item.days_in_store} hari
+                                                </Badge>
+                                            )}
                                     </TableCell>
                                     <TableCell>
                                         <div className="text-sm font-bold">
                                             {item.customer_name}
                                         </div>
                                         <div className="font-mono text-xs text-muted-foreground">
-                                            {item.customer_phone}
+                                            {item.customer_phone && item.customer_phone !== '-'
+                                                ? formatIndonesianPhone(item.customer_phone)
+                                                : '-'}
                                         </div>
                                     </TableCell>
                                     <TableCell className="max-w-[280px] py-3">
                                         <div className="flex flex-col gap-0.5">
-                                            <div className="flex items-center gap-2">
+                                            <div className="flex flex-wrap items-center gap-1.5">
                                                 <div className="text-sm font-semibold text-foreground">
                                                     {item.device_name}
                                                 </div>
                                                 {item.complaint.includes(
-                                                    '[KLAIM GARANSI',
+                                                    'KLAIM GARANSI',
                                                 ) && (
-                                                    <Badge className="border-blue-300 bg-blue-100 px-1.5 py-0 text-[9px] text-blue-700 shadow-none">
-                                                        KLAIM GARANSI
+                                                    <Badge className="border-blue-300 bg-blue-100 px-1.5 py-0 text-xs text-blue-700 shadow-none">
+                                                        Klaim Garansi
                                                     </Badge>
                                                 )}
                                             </div>
@@ -208,7 +227,7 @@ export function ServiceTable({
                                         <Tooltip>
                                             <TooltipTrigger asChild>
                                                 <div
-                                                    className={`mt-0.5 max-w-full cursor-help truncate text-xs ${item.complaint.includes('[KLAIM GARANSI') ? 'font-medium text-blue-600' : 'text-muted-foreground'}`}
+                                                    className={`mt-0.5 max-w-full cursor-help truncate text-xs ${item.complaint.includes('KLAIM GARANSI') ? 'font-medium text-blue-600' : 'text-muted-foreground'}`}
                                                 >
                                                     {item.complaint}
                                                 </div>
@@ -223,13 +242,22 @@ export function ServiceTable({
                                             </TooltipContent>
                                         </Tooltip>
 
-                                        {/* INDIKATOR LOKASI UNIT: Hanya tampil jika dibawa pulang (Exception) */}
-                                        {!['completed', 'taken', 'cancelled', 'returned'].includes(item.status) && (item.is_unit_left_at_store == false || item.is_unit_left_at_store == 0 || item.is_unit_left_at_store === '0') && (
-                                            <div className="flex items-center gap-1 text-[10.5px] text-orange-600 dark:text-orange-400 font-bold mt-1">
-                                                Dibawa Pulang
-                                            </div>
-                                        )}
-
+                                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                                            {item.technician_name && (
+                                                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                                    <Wrench className="h-3 w-3 text-blue-500" />
+                                                    {item.technician_name}
+                                                </span>
+                                            )}
+                                            {!['completed', 'taken', 'cancelled', 'returned'].includes(item.status) &&
+                                                (item.is_unit_left_at_store == false ||
+                                                    (item.is_unit_left_at_store as any) == 0 ||
+                                                    (item.is_unit_left_at_store as any) === '0') && (
+                                                    <span className="text-xs font-semibold text-orange-600 dark:text-orange-400">
+                                                        • Dibawa Pulang
+                                                    </span>
+                                                )}
+                                        </div>
                                     </TableCell>
                                     <TableCell className="py-3 align-top min-w-[200px]">
                                         <div className="flex flex-col gap-1.5 text-[11px] px-1">

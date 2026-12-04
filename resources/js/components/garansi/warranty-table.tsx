@@ -1,5 +1,6 @@
 import { router } from '@inertiajs/react';
-import { ShieldAlert, Ban, FileText, MoreHorizontal } from 'lucide-react';
+import { Ban, FileText, MoreHorizontal, ShieldAlert } from 'lucide-react';
+
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -24,6 +25,7 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { formatIndonesianPhone } from '@/lib/utils';
 import type { PaginatedWarranties, WarrantyListItem } from '@/types/warranty';
 
 interface WarrantyTableProps {
@@ -38,32 +40,80 @@ export function WarrantyTable({
     const renderStatusBadge = (status: string, claimCount: number) => {
         const claimBadge =
             claimCount > 0 ? (
-                <span className="ml-1 text-xs font-bold">
-                    ({claimCount}x Klaim)
-                </span>
+                <span className="ml-1 text-xs font-bold">({claimCount}x Klaim)</span>
             ) : null;
 
         switch (status) {
             case 'active':
                 return (
-                    <Badge className="border-emerald-300 bg-emerald-100 text-emerald-700 shadow-none">
+                    <Badge
+                        variant="outline"
+                        className="border-emerald-200 bg-emerald-50 text-emerald-700 shadow-none dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    >
                         Aktif {claimBadge}
                     </Badge>
                 );
             case 'expired':
                 return (
-                    <Badge className="border-slate-300 bg-slate-100 text-slate-500 shadow-none">
+                    <Badge variant="secondary" className="text-muted-foreground shadow-none">
                         Kedaluwarsa {claimBadge}
                     </Badge>
                 );
             case 'void':
                 return (
-                    <Badge className="border-red-300 bg-red-100 text-red-700 shadow-none">
+                    <Badge
+                        variant="outline"
+                        className="border-rose-200 bg-rose-50 text-rose-700 shadow-none dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+                    >
                         Hangus (Void)
                     </Badge>
                 );
             default:
                 return <Badge variant="outline">{status}</Badge>;
+        }
+    };
+
+    const renderRemainingText = (item: WarrantyListItem) => {
+        if (item.status === 'void') {
+            return (
+                <div className="mt-0.5 line-clamp-1 max-w-[180px] text-xs text-rose-600 dark:text-rose-400" title={item.notes ?? ''}>
+                    {item.notes ? `Alasan: ${item.notes}` : 'Dihanguskan admin'}
+                </div>
+            );
+        }
+        if (item.status === 'expired' || item.days_remaining < 0) {
+            return (
+                <div className="mt-0.5 text-xs text-muted-foreground">
+                    Lewat {Math.abs(item.days_remaining)} hari
+                </div>
+            );
+        }
+        if (item.days_remaining === 0) {
+            return (
+                <div className="mt-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                    Berakhir hari ini
+                </div>
+            );
+        }
+        if (item.days_remaining <= 7) {
+            return (
+                <div className="mt-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                    Sisa {item.days_remaining} hari lagi
+                </div>
+            );
+        }
+        return (
+            <div className="mt-0.5 text-xs text-emerald-600 dark:text-emerald-400">
+                Sisa {item.days_remaining} hari
+            </div>
+        );
+    };
+
+    const goToService = (item: WarrantyListItem) => {
+        if (item.service_order_id) {
+            router.get(`/services/${item.service_order_id}`);
+        } else {
+            router.get(`/services?search=${item.order_number}`);
         }
     };
 
@@ -74,27 +124,13 @@ export function WarrantyTable({
                     <Table className="w-full border-collapse">
                         <TableHeader>
                             <TableRow className="bg-muted/50">
-                                <TableHead className="w-[60px] text-center font-bold">
-                                    No
-                                </TableHead>
-                                <TableHead className="font-bold whitespace-nowrap">
-                                    Kode Garansi
-                                </TableHead>
-                                <TableHead className="font-bold whitespace-nowrap">
-                                    Pelanggan
-                                </TableHead>
-                                <TableHead className="font-bold whitespace-nowrap">
-                                    Perangkat
-                                </TableHead>
-                                <TableHead className="font-bold whitespace-nowrap">
-                                    Masa Berlaku
-                                </TableHead>
-                                <TableHead className="text-center font-bold whitespace-nowrap">
-                                    Status
-                                </TableHead>
-                                <TableHead className="pr-4 text-right font-bold">
-                                    Aksi
-                                </TableHead>
+                                <TableHead className="w-[55px] text-center">No</TableHead>
+                                <TableHead className="whitespace-nowrap">Kode Garansi</TableHead>
+                                <TableHead className="whitespace-nowrap">Pelanggan</TableHead>
+                                <TableHead className="whitespace-nowrap">Perangkat</TableHead>
+                                <TableHead className="whitespace-nowrap">Masa Berlaku</TableHead>
+                                <TableHead className="text-center whitespace-nowrap">Status</TableHead>
+                                <TableHead className="w-[100px] pr-4 text-right">Aksi</TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -102,62 +138,59 @@ export function WarrantyTable({
                                 <TableRow>
                                     <TableCell
                                         colSpan={7}
-                                        className="py-10 text-center text-muted-foreground"
+                                        className="py-10 text-center text-sm text-muted-foreground"
                                     >
-                                        Tidak ada data garansi ditemukan.
+                                        Tidak ada data garansi yang cocok dengan filter.
                                     </TableCell>
                                 </TableRow>
                             ) : (
                                 warranties.data.map((item, index) => {
                                     const rowNumber =
-                                        (warranties.current_page - 1) *
-                                            warranties.per_page +
+                                        (warranties.current_page - 1) * warranties.per_page +
                                         index +
                                         1;
                                     const isActive = item.status === 'active';
 
                                     return (
-                                        <TableRow
-                                            key={item.id}
-                                            className="hover:bg-muted/30"
-                                        >
-                                            <TableCell className="text-center font-medium text-muted-foreground">
+                                        <TableRow key={item.id} className="hover:bg-muted/30">
+                                            <TableCell className="text-center text-sm text-muted-foreground">
                                                 {rowNumber}
                                             </TableCell>
                                             <TableCell className="py-2.5">
-                                                <div className="text-sm font-bold text-emerald-600">
+                                                <div className="font-mono text-sm font-bold text-emerald-600 dark:text-emerald-400">
                                                     {item.warranty_code}
                                                 </div>
-                                                <div className="mt-0.5 font-mono text-xs text-muted-foreground">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => goToService(item)}
+                                                    className="mt-0.5 font-mono text-xs text-muted-foreground hover:text-primary hover:underline"
+                                                >
                                                     Nota: {item.order_number}
-                                                </div>
+                                                </button>
                                             </TableCell>
                                             <TableCell>
-                                                <div className="text-sm font-bold">
+                                                <div className="text-sm font-medium text-foreground">
                                                     {item.customer_name}
                                                 </div>
-                                                <div className="text-xs text-muted-foreground">
-                                                    {item.customer_phone}
+                                                <div className="font-mono text-xs text-muted-foreground">
+                                                    {item.customer_phone && item.customer_phone !== '-'
+                                                        ? formatIndonesianPhone(item.customer_phone)
+                                                        : '-'}
                                                 </div>
                                             </TableCell>
                                             <TableCell>
-                                                <div className="text-sm font-semibold">
+                                                <div className="text-sm font-medium text-foreground">
                                                     {item.device_name}
                                                 </div>
                                             </TableCell>
                                             <TableCell>
-                                                <div className="text-xs font-medium">
-                                                    {item.start_date}
+                                                <div className="text-xs font-medium text-foreground">
+                                                    {item.start_date} – {item.end_date}
                                                 </div>
-                                                <div className="text-xs text-muted-foreground">
-                                                    s/d {item.end_date}
-                                                </div>
+                                                {renderRemainingText(item)}
                                             </TableCell>
                                             <TableCell className="text-center">
-                                                {renderStatusBadge(
-                                                    item.status,
-                                                    item.claim_count,
-                                                )}
+                                                {renderStatusBadge(item.status, item.claim_count)}
                                             </TableCell>
                                             <TableCell className="pr-4 text-right">
                                                 <div className="flex items-center justify-end gap-1">
@@ -166,30 +199,29 @@ export function WarrantyTable({
                                                             <Tooltip>
                                                                 <TooltipTrigger asChild>
                                                                     <Button
+                                                                        type="button"
                                                                         variant="ghost"
                                                                         size="icon"
                                                                         className="h-8 w-8 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50"
                                                                         onClick={() =>
-                                                                            onActionClick(
-                                                                                item,
-                                                                                'claim',
-                                                                            )
+                                                                            onActionClick(item, 'claim')
                                                                         }
                                                                     >
                                                                         <ShieldAlert className="h-4 w-4" />
                                                                     </Button>
                                                                 </TooltipTrigger>
                                                                 <TooltipContent className="text-xs">
-                                                                    Klaim Garansi
+                                                                    Klaim Garansi (Nota Rp 0)
                                                                 </TooltipContent>
                                                             </Tooltip>
 
                                                             <DropdownMenu>
                                                                 <DropdownMenuTrigger asChild>
                                                                     <Button
+                                                                        type="button"
                                                                         variant="ghost"
                                                                         size="icon"
-                                                                        className="h-8 w-8 text-slate-500"
+                                                                        className="h-8 w-8 text-muted-foreground"
                                                                     >
                                                                         <MoreHorizontal className="h-4 w-4" />
                                                                     </Button>
@@ -199,24 +231,18 @@ export function WarrantyTable({
                                                                     className="w-48"
                                                                 >
                                                                     <DropdownMenuItem
-                                                                        onClick={() =>
-                                                                            router.get(
-                                                                                `/services?search=${item.order_number}`,
-                                                                            )
-                                                                        }
+                                                                        className="cursor-pointer"
+                                                                        onClick={() => goToService(item)}
                                                                     >
-                                                                        <FileText className="mr-2 h-4 w-4 text-slate-500" />
+                                                                        <FileText className="mr-2 h-4 w-4 text-muted-foreground" />
                                                                         <span>Lacak Nota Servis</span>
                                                                     </DropdownMenuItem>
                                                                     <DropdownMenuSeparator />
                                                                     <DropdownMenuItem
                                                                         onClick={() =>
-                                                                            onActionClick(
-                                                                                item,
-                                                                                'void',
-                                                                            )
+                                                                            onActionClick(item, 'void')
                                                                         }
-                                                                        className="text-destructive focus:bg-destructive/10 focus:text-destructive"
+                                                                        className="cursor-pointer text-destructive focus:bg-destructive/10 focus:text-destructive"
                                                                     >
                                                                         <Ban className="mr-2 h-4 w-4" />
                                                                         <span>Hanguskan (Void)</span>
@@ -228,14 +254,11 @@ export function WarrantyTable({
                                                         <Tooltip>
                                                             <TooltipTrigger asChild>
                                                                 <Button
+                                                                    type="button"
                                                                     variant="ghost"
                                                                     size="icon"
-                                                                    className="h-8 w-8 text-slate-500"
-                                                                    onClick={() =>
-                                                                        router.get(
-                                                                            `/services?search=${item.order_number}`,
-                                                                        )
-                                                                    }
+                                                                    className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                                                                    onClick={() => goToService(item)}
                                                                 >
                                                                     <FileText className="h-4 w-4" />
                                                                 </Button>
@@ -260,7 +283,6 @@ export function WarrantyTable({
                     from={warranties.from}
                     to={warranties.to}
                     total={warranties.total}
-                    perPage={warranties.per_page}
                 />
             </div>
         </TooltipProvider>

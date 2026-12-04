@@ -21,6 +21,7 @@ use App\Models\User;
 use App\Models\Warranty;
 use App\Services\WaGateway;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
 use App\Imports\ServiceOrderImport;
 use App\Exports\ServiceOrderExport;
 use Maatwebsite\Excel\Facades\Excel;
@@ -46,13 +47,14 @@ class ServiceOrderController extends Controller
      */
     public function index(Request $request): Response
     {
-        $filters = $request->only(['search', 'status', 'date', 'type', 'per_page']);
+        $filters = $request->only(['search', 'status', 'date', 'type', 'technician_id', 'per_page']);
         $perPage = $this->resolvePerPageParam($request);
         $limit = $this->resolvePerPage($request);
 
         $query = ServiceOrder::query()->with([
             'customer' => fn ($q) => $q->withTrashed(),
             'device' => fn ($q) => $q->withTrashed(),
+            'technician:id,name',
             'spareParts',
             'transactions',
         ]);
@@ -62,39 +64,58 @@ class ServiceOrderController extends Controller
             $query->search($filters['search']);
         }
 
-        if (! empty($filters['date'])) {
+        if (! empty($filters['date']) && $filters['date'] !== 'all') {
             match ($filters['date']) {
                 'today' => $query->whereDate('created_at', today()),
                 'this_week' => $query->whereBetween('created_at', [now()->startOfWeek(), now()->endOfWeek()]),
                 'this_month' => $query->whereMonth('created_at', now()->month)->whereYear('created_at', now()->year),
+                'overdue' => $query->whereIn('status', [
+                    ServiceStatus::WAITING_CHECKING->value,
+                    ServiceStatus::WAITING_APPROVAL->value,
+                    ServiceStatus::APPROVED->value,
+                    ServiceStatus::IN_PROGRESS->value,
+                ])->where('created_at', '<', now()->subDays(3)),
                 default => null,
             };
         }
 
-        if (! empty($filters['type']) && in_array($filters['type'], ['laptop', 'pc', 'printer'])) {
-            $query->whereHas('device', fn ($q) => $q->where('device_type', $filters['type']));
+        if (! empty($filters['type']) && $filters['type'] !== 'all') {
+            $typeFilter = strtolower((string) $filters['type']);
+            $query->whereHas('device', fn ($q) => $q->withTrashed()->whereRaw('LOWER(device_type) LIKE ?', ["%{$typeFilter}%"]));
+        }
+
+        if (! empty($filters['technician_id']) && $filters['technician_id'] !== 'all') {
+            if ($filters['technician_id'] === 'unassigned') {
+                $query->whereNull('technician_id');
+            } else {
+                $query->where('technician_id', (int) $filters['technician_id']);
+            }
         }
 
         if (! empty($filters['status']) && $filters['status'] !== 'all') {
             $query->where('status', $filters['status']);
         }
 
-        $services = $query->latest('id')->paginate($limit)->withQueryString();
+        $services = $query->latest('created_at')->latest('id')->paginate($limit)->withQueryString();
 
-        $services->through(function ($service) {
-
+        $services->through(function (ServiceOrder $service) {
             $baseCost = $service->final_cost ?? $service->estimated_cost ?? 0;
             $downPayment = $service->down_payment ?? 0;
             $remaining = max(0, $baseCost - $downPayment);
             $refundTransaction = $service->transactions->firstWhere('category', TransactionCategory::REFUND);
             $refundAmount = $refundTransaction ? $refundTransaction->amount : 0;
+            $createdAt = Carbon::parse($service->created_at);
+            $daysInStore = (int) $createdAt->startOfDay()->diffInDays(today());
 
             return [
                 'id' => $service->id,
                 'order_number' => $service->order_number,
-                'customer_name' => $service->customer->name,
-                'customer_phone' => $service->customer->phone,
-                'device_name' => $service->device->brand.' '.$service->device->model,
+                'customer_name' => $service->customer?->name ?? 'N/A',
+                'customer_phone' => $service->customer?->phone ?? '-',
+                'device_name' => trim(($service->device?->brand ?? '').' '.($service->device?->model ?? '')) ?: '-',
+                'device_type' => $service->device?->device_type ?? null,
+                'technician_id' => $service->technician_id,
+                'technician_name' => $service->technician?->name ?? null,
                 'complaint' => $service->complaint,
                 'status' => $service->status->value,
                 'status_label' => $service->status->label(),
@@ -104,7 +125,8 @@ class ServiceOrderController extends Controller
                 'refund_amount' => $refundAmount,
                 'technician_notes' => $service->technician_notes,
                 'is_unit_left_at_store' => $service->is_unit_left_at_store,
-                'created_at' => $service->created_at->format('d M Y, H:i'),
+                'created_at' => $createdAt->locale('id')->translatedFormat('d M Y, H:i'),
+                'days_in_store' => $daysInStore,
                 'spare_parts' => $service->spareParts->map(fn ($sp) => [
                     'id' => $sp->id,
                     'pivot_id' => $sp->pivot->id,
@@ -123,13 +145,50 @@ class ServiceOrderController extends Controller
             ];
         });
 
+        // Ringkasan KPI & Counter Tab Status
+        $statusCounts = ServiceOrder::selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $summary = [
+            'total_count' => (int) $statusCounts->sum(),
+            'at_store_count' => ServiceOrder::whereNotIn('status', [ServiceStatus::TAKEN->value, ServiceStatus::RETURNED->value])
+                ->where('is_unit_left_at_store', true)
+                ->count(),
+            'overdue_count' => ServiceOrder::whereIn('status', [
+                ServiceStatus::WAITING_CHECKING->value,
+                ServiceStatus::WAITING_APPROVAL->value,
+                ServiceStatus::APPROVED->value,
+                ServiceStatus::IN_PROGRESS->value,
+            ])->where('created_at', '<', now()->subDays(3))->count(),
+            'counts' => [
+                'all' => (int) $statusCounts->sum(),
+                'waiting_checking' => (int) ($statusCounts[ServiceStatus::WAITING_CHECKING->value] ?? 0),
+                'waiting_approval' => (int) ($statusCounts[ServiceStatus::WAITING_APPROVAL->value] ?? 0),
+                'approved' => (int) ($statusCounts[ServiceStatus::APPROVED->value] ?? 0),
+                'in_progress' => (int) ($statusCounts[ServiceStatus::IN_PROGRESS->value] ?? 0),
+                'completed' => (int) ($statusCounts[ServiceStatus::COMPLETED->value] ?? 0),
+                'taken' => (int) ($statusCounts[ServiceStatus::TAKEN->value] ?? 0),
+                'cancelled' => (int) ($statusCounts[ServiceStatus::CANCELLED->value] ?? 0),
+                'returned' => (int) ($statusCounts[ServiceStatus::RETURNED->value] ?? 0),
+            ],
+        ];
+
+        $technicians = User::role(['teknisi', 'administrator'])
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
         return Inertia::render('services/list', [
             'serviceOrders' => $services,
+            'summary' => $summary,
+            'technicians' => $technicians,
             'filters' => [
                 'search' => $filters['search'] ?? '',
                 'status' => $filters['status'] ?? 'all',
-                'date' => $filters['date'] ?? '',
-                'type' => $filters['type'] ?? '',
+                'date' => $filters['date'] ?? 'all',
+                'type' => $filters['type'] ?? 'all',
+                'technician_id' => $filters['technician_id'] ?? 'all',
                 'per_page' => $perPage,
             ],
         ]);
@@ -213,9 +272,15 @@ class ServiceOrderController extends Controller
                     ]);
                 }
 
-                // GENERATE NOMOR ORDER
-                $datePrefix = 'SRV-'.now()->format('Ymd').'-';
-                $lastOrder = ServiceOrder::where('order_number', 'like', $datePrefix.'%')
+                // TANGGAL MASUK SERVIS (mendukung backdate untuk servisan lama yang lupa diinput)
+                $entryDate = $request->filled('service_date')
+                    ? Carbon::parse($request->input('service_date'))
+                    : now();
+
+                // GENERATE NOMOR ORDER sesuai tanggal masuk
+                $datePrefix = 'SRV-'.$entryDate->format('Ymd').'-';
+                $lastOrder = ServiceOrder::withTrashed()
+                    ->where('order_number', 'like', $datePrefix.'%')
                     ->orderBy('order_number', 'desc')
                     ->lockForUpdate()
                     ->first();
@@ -247,6 +312,13 @@ class ServiceOrderController extends Controller
                     'created_by' => auth()->id(),
                 ]);
 
+                // Terapkan tanggal backdate jika diisi manual
+                if ($request->filled('service_date')) {
+                    $order->created_at = $entryDate;
+                    $order->updated_at = $entryDate;
+                    $order->save();
+                }
+
                 // Catat Uang Muka (DP) ke Buku Kas jika ada pembayaran di awal
                 if ($downPayment > 0) {
                     Transaction::create([
@@ -257,7 +329,7 @@ class ServiceOrderController extends Controller
                         'amount' => $downPayment,
                         'payment_method' => $request->input('payment_method', 'cash'),
                         'notes' => 'Uang Muka (DP) Servis Nota: ' . $order->order_number,
-                        'transaction_date' => now(),
+                        'transaction_date' => $entryDate,
                     ]);
                 }
 
@@ -358,6 +430,19 @@ class ServiceOrderController extends Controller
 
                 if (array_key_exists('is_unit_left_at_store', $validated)) {
                     $updateData['is_unit_left_at_store'] = $validated['is_unit_left_at_store'];
+                }
+
+                // Koreksi Tanggal Masuk Servis (Backdate) + sinkron tanggal transaksi DP jika ada
+                if (! empty($validated['service_date'])) {
+                    $newEntryDate = Carbon::parse($validated['service_date']);
+                    $serviceOrder->created_at = $newEntryDate;
+
+                    $dpTx = $serviceOrder->transactions()
+                        ->where('category', TransactionCategory::DP_SERVICE)
+                        ->first();
+                    if ($dpTx) {
+                        $dpTx->update(['transaction_date' => $newEntryDate]);
+                    }
                 }
             } else {
                 $updateData = [];
@@ -775,36 +860,72 @@ class ServiceOrderController extends Controller
      */
     public function kanban(): Response
     {
-        $services = ServiceOrder::with(['customer', 'device', 'spareParts'])
+        $services = ServiceOrder::with([
+            'customer' => fn ($q) => $q->withTrashed(),
+            'device' => fn ($q) => $q->withTrashed(),
+            'technician:id,name',
+            'spareParts',
+            'transactions',
+        ])
             ->whereNotIn('status', [ServiceStatus::TAKEN->value, ServiceStatus::RETURNED->value])
             ->orderBy('updated_at', 'desc')
             ->get()
-            ->map(fn ($service) => [
-                'id' => $service->id,
-                'order_number' => $service->order_number,
-                'customer_name' => $service->customer->name,
-                'customer_phone' => $service->customer->phone,
-                'device_name' => $service->device->brand.' '.$service->device->model,
-                'complaint' => $service->complaint,
-                'status' => $service->status->value,
-                'status_label' => $service->status->label(),
-                'estimated_cost' => $service->estimated_cost,
-                'final_cost' => $service->final_cost,
-                'down_payment' => $service->down_payment,
-                'spare_parts' => $service->spareParts->map(fn ($sp) => [
-                    'id' => $sp->id,
-                    'name' => $sp->name,
-                    'price' => $sp->pivot->price,
-                    'quantity' => $sp->pivot->quantity,
-                    'subtotal' => $sp->pivot->price * $sp->pivot->quantity,
-                ]),
-                'technician_notes' => $service->technician_notes,
-                'is_unit_left_at_store' => $service->is_unit_left_at_store,
-                'created_at' => $service->created_at->diffForHumans(),
-            ]);
+            ->map(function (ServiceOrder $service) {
+                $baseCost = $service->final_cost ?? $service->estimated_cost ?? 0;
+                $downPayment = $service->down_payment ?? 0;
+                $remaining = max(0, $baseCost - $downPayment);
+                $refundTransaction = $service->transactions->firstWhere('category', TransactionCategory::REFUND);
+                $refundAmount = $refundTransaction ? $refundTransaction->amount : 0;
+                $createdAt = Carbon::parse($service->created_at);
+                $daysInStore = (int) $createdAt->startOfDay()->diffInDays(today());
+
+                return [
+                    'id' => $service->id,
+                    'order_number' => $service->order_number,
+                    'customer_name' => $service->customer?->name ?? 'N/A',
+                    'customer_phone' => $service->customer?->phone ?? '-',
+                    'device_name' => trim(($service->device?->brand ?? '').' '.($service->device?->model ?? '')) ?: '-',
+                    'device_type' => $service->device?->device_type ?? null,
+                    'technician_id' => $service->technician_id,
+                    'technician_name' => $service->technician?->name ?? null,
+                    'complaint' => $service->complaint,
+                    'status' => $service->status->value,
+                    'status_label' => $service->status->label(),
+                    'estimated_cost' => $service->estimated_cost,
+                    'final_cost' => $service->final_cost,
+                    'down_payment' => $service->down_payment,
+                    'refund_amount' => $refundAmount,
+                    'spare_parts' => $service->spareParts->map(fn ($sp) => [
+                        'id' => $sp->id,
+                        'pivot_id' => $sp->pivot->id,
+                        'name' => $sp->name,
+                        'price' => $sp->pivot->price,
+                        'quantity' => $sp->pivot->quantity,
+                        'subtotal' => $sp->pivot->price * $sp->pivot->quantity,
+                    ]),
+                    'financials' => [
+                        'estimated' => $service->estimated_cost,
+                        'final' => $service->final_cost,
+                        'dp' => $service->down_payment,
+                        'remaining' => $remaining,
+                        'refund' => $refundAmount,
+                    ],
+                    'technician_notes' => $service->technician_notes,
+                    'is_unit_left_at_store' => $service->is_unit_left_at_store,
+                    'created_at' => $createdAt->locale('id')->diffForHumans(),
+                    'created_at_formatted' => $createdAt->locale('id')->translatedFormat('d M Y, H:i'),
+                    'days_in_store' => $daysInStore,
+                ];
+            });
+
+        $technicians = User::role(['teknisi', 'administrator'])
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name']);
 
         return Inertia::render('services/kanban', [
             'services' => $services,
+            'technicians' => $technicians,
         ]);
     }
 

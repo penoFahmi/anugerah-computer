@@ -1,7 +1,7 @@
 # 📊 Progress Tracker & Status Fitur
 
 *Terakhir Diperbarui: 4 Desember 2026*  
-*Status Keseluruhan Proyek: **~95% Selesai (Web) | Fase 1 Selesai (Mobile API — Dijeda)***
+*Status Keseluruhan Proyek: **~99% Selesai (Web — Seluruh Modul Operasional Tuntas) | Fase 1 Selesai (Mobile API — Dijeda)***
 
 ---
 
@@ -15,9 +15,9 @@
 ## 1. 🔧 Modul Layanan Servis & Kanban
 | ID | Fitur | Status | Catatan Teknis / Detail |
 | :---: | :--- | :---: | :--- |
-| SRV-01 | Pendaftaran Tiket Servis Baru | 🟢 Selesai | Auto-create Pelanggan & Perangkat (*firstOrCreate*), no nota `SRV-YYYYMMDD-XXX`, pencatatan otomatis kas masuk DP ke buku kas. |
-| SRV-02 | Daftar Antrean & Filter Servis (`/services`) | 🟢 Selesai | Filter status, teknisi, pencarian nota/pelanggan/perangkat, paginasi dinamis. |
-| SRV-03 | Papan Operasi Kanban (`/kanban`) | 🟢 Selesai | Drag-and-drop antar kolom status, integrasi WebSocket/event broadcast. |
+| SRV-01 | Pendaftaran Tiket Servis Baru (+ Backdate Tanggal) | 🟢 Selesai | Auto-create Pelanggan & Perangkat (*firstOrCreate*), input tanggal masuk (`service_date` / backdate), no nota `SRV-YYYYMMDD-XXX` ikut tanggal, pencatatan otomatis DP ke buku kas. |
+| SRV-02 | Daftar Antrean, KPI, Counter Tab & Filter Servis (`/services`) | 🟢 Selesai | 4 KPI operasional, counter di tiap tab status, filter periode (termasuk *Menginap > 3 Hari*), tipe unit, teknisi, badge SLA aging, dan paginasi standar. |
+| SRV-03 | Papan Operasi Kanban (`/kanban`) | 🟢 Selesai | Drag-and-drop antar kolom status, WebSocket real-time, pencarian cepat & filter teknisi, sync modal sparepart (`pivot_id`), dan badge SLA aging. |
 | SRV-04 | Pasang & Copot Sparepart di Servisan | 🟢 Selesai | Integrasi `attachSparepart` (potong stok) dan `detachSparepart` (kembalikan stok fisik). |
 | SRV-05 | Cetak Nota Penerimaan & Lunas (PDF) | 🟢 Selesai | Template Blade `DomPDF` ukuran kertas termal 80mm (`226.77 x 600 pt`). |
 | SRV-06 | Pemicu Penawaran Estimasi via WhatsApp | 🟢 Selesai | Tombol kirim penawaran estimasi langsung via `WaGateway::sendMessage`. |
@@ -33,8 +33,8 @@
 | ID | Fitur | Status | Catatan Teknis / Detail |
 | :---: | :--- | :---: | :--- |
 | WRN-01 | Penerbitan Kartu Garansi Otomatis | 🟢 Selesai | Terbit otomatis saat servis ditandai `completed` / `taken` dengan masa aktif yang ditentukan. |
-| WRN-02 | Monitoring Status Garansi (`/garansi`) | 🟢 Selesai | Status: *Aktif*, *Klaim*, *Kedaluwarsa*, *Hangus (Void)*. |
-| WRN-03 | Klaim Garansi (`/garansi/{id}/claim`) | 🟢 Selesai | Membuat servis baru berbiaya Rp 0 yang mereferensikan kartu garansi asal. |
+| WRN-02 | Monitoring Status Garansi, KPI & Sisa Hari (`/garansi`) | 🟢 Selesai | 4 KPI (Aktif, Akan Habis ≤7 Hari, Pernah Diklaim, Kedaluwarsa/Void), fix deteksi expired enum & filter `claimed`, pencarian HP `08`↔`62`, indikator sisa hari, dan alasan Void. |
+| WRN-03 | Klaim Garansi (`/garansi/{id}/claim`) | 🟢 Selesai | Validasi status aktif & belum kedaluwarsa di backend, membuat servis baru berbiaya Rp 0 yang mereferensikan kartu garansi asal. |
 | WRN-04 | Pembatalan Garansi (*Void*) | 🟢 Selesai | Aksi pembatalan jika segel rusak atau human error pengguna. |
 
 ---
@@ -42,22 +42,22 @@
 ## 3. 🛒 Modul Penjualan & Kasir (POS)
 | ID | Fitur | Status | Catatan Teknis / Detail |
 | :---: | :--- | :---: | :--- |
-| POS-01 | Antarmuka Kasir Retail (`/sales/pos`) | 🟢 Selesai | Cari produk/sparepart, keranjang belanja, hitung diskon, uang bayar & kembalian. |
-| POS-02 | Pemrosesan Transaksi Atomik POS | 🟢 Selesai | `DB::transaction`: nomor faktur `INV-`, potong stok sparepart, update laptop `sold`, catat kas masuk. |
-| POS-03 | Cetak Struk Belanja Kasir | 🟢 Selesai | Data struk dipancarkan via flash session untuk preview & cetak struk kasir. |
-| POS-04 | Pembelian Laptop Bekas / Trade-In (`/sales/trade-in`) | 🟢 Selesai | Catat unit bekas dari pelanggan, no faktur `TRD-`, pilihan metode bayar (`Tunai`/`Transfer`/`QRIS`), catat pengeluaran kas (`TransactionCategory::TRADE_IN`). |
-| POS-05 | Antrean Pesanan Daring (`/sales/online`) | 🟡 Parsial | Tampilan tabel antrean booking ada, **namun** tombol aksi konfirmasi/batal oleh admin belum tersedia. |
-| POS-06 | Formulir Booking Online dari Katalog Publik | 🔴 Belum | Belum ada form/modal "Pesan / Booking Unit" di halaman katalog (`/katalog`) untuk pelanggan. |
+| POS-01 | Antarmuka Kasir Retail (`/sales/pos`) | 🟢 Selesai | Cari produk/sparepart (auto-refresh stok pasca checkout), keranjang belanja, metode bayar (`Tunai`/`Transfer`/`QRIS`), tautan opsional Pelanggan CRM, hitung diskon, kembalian, shortcut `F2`, dan proteksi stok kosong/minus. |
+| POS-02 | Pemrosesan Transaksi Atomik POS | 🟢 Selesai | `DB::transaction` + `lockForUpdate()`: nomor faktur `INV-`, potong stok sparepart, update laptop `sold`, catat kas masuk (`POS_RETAIL`) sesuai metode bayar, dan proteksi RBAC `administrator\|pegawai`. |
+| POS-03 | Cetak Struk Belanja & Riwayat Kasir Hari Ini | 🟢 Selesai | Struk belanja dinamis (`StoreSetting`, nama kasir, pelanggan, metode bayar, nama item asli) + modal **Riwayat POS Hari Ini** untuk cetak ulang struk. |
+| POS-04 | Pembelian Laptop Bekas / Trade-In (`/sales/trade-in`) | 🟢 Selesai | Catat unit bekas (`TRD-`), 3 KPI, filter metode/tanggal/pencarian HP (`08`↔`62`), modal detail, integrasi kas keluar (`TRADE_IN`), dan aksi **"Masukkan ke Katalog Laptop"** (HPP & foto otomatis). |
+| POS-05 | Antrean Pesanan Daring (`/sales/online`) | 🟢 Selesai | 4 KPI klik-filter, pencarian HP ternormalisasi, aksi **Konfirmasi** (perpanjang 24 jam), **Selesaikan & Bayar** (terbit `INV-`, masuk Arus Kas `POS_RETAIL`, laptop jadi `sold`), **Batalkan** (kembalikan laptop ke `ready`), dan pintasan Chat WA. |
+| POS-06 | Formulir Booking Online dari Katalog Publik (`/katalog` & `/`) | 🟢 Selesai | Modal booking di `/katalog` dan beranda (`/`), endpoint publik `POST /katalog/book` (`throttle:10,1` + `lockForUpdate`), nomor `BKG-YYYYMMDD-XXX`, kunci unit `booked` 24 jam, salin kode booking, dan tombol konfirmasi WA otomatis. |
 
 ---
 
 ## 4. 📦 Modul Inventaris & Stok
 | ID | Fitur | Status | Catatan Teknis / Detail |
 | :---: | :--- | :---: | :--- |
-| INV-01 | Katalog Unit Laptop/PC (`/inventory/products`) | 🟢 Selesai | CRUD laptop, upload foto, status (*ready*, *booked*, *sold*), spesifikasi (RAM, storage, dll). |
-| INV-02 | Manajemen Sparepart (`/inventory/spareparts`) | 🟢 Selesai | CRUD suku cadang, penomoran SKU, kategori, harga jual/beli, stok gudang. |
-| INV-03 | Peringatan Stok Menipis (*Low Stock Alert*) | 🟢 Selesai | Deteksi otomatis sparepart dengan stok $\le 5$ di menu inventory (dieliminasi dari dashboard agar terfokus ke arus kas). |
-| INV-04 | Pengadaan Barang / Procurement (`/inventory/procurement`) | 🟢 Selesai | Form restock barang dari supplier dengan pilihan metode bayar (`Tunai`/`Transfer`/`QRIS`) dan integrasi beban pengeluaran kas toko. |
+| INV-01 | Katalog Unit Laptop/PC, KPI & Preview (`/inventory/products`) | 🟢 Selesai | CRUD laptop (RBAC Admin/Pegawai), foto aman saat soft-delete, 4 KPI, pencarian spesifikasi (`CPU/RAM/Storage/VGA`), estimasi margin & HPP khusus Admin, serta modal preview detail unit. |
+| INV-02 | Manajemen Sparepart, Pemakaian & Stock Opname (`/inventory/spareparts`) | 🟢 Selesai | 4 KPI (termasuk Nilai Aset HPP khusus Admin), badge `Minus (-X)` dari servis, filter Menipis/Habis/Minus, jejak pemakaian Servis & POS, dan fitur **Stock Opname** khusus Admin. |
+| INV-03 | Peringatan Stok Menipis & Proteksi POS (*Low Stock & Anti Double-Sell*) | 🟢 Selesai | Deteksi otomatis stok menipis (1–5) & minus (`< 0`), fix bug `orWhere` pencarian produk POS, serta penguncian `lockForUpdate` stok sparepart & status `ready` laptop saat checkout POS. |
+| INV-04 | Pengadaan Barang / Procurement (`/inventory/procurement`) | 🟢 Selesai | 3 KPI, filter pencarian/metode/tanggal, form restock berformat Rupiah + auto-fill HPP + metode bayar (`Tunai`/`Transfer`/`QRIS`), modal detail pengadaan, dan integrasi kas toko. |
 
 ---
 
@@ -75,9 +75,10 @@
 ## 6. 👥 Modul Pelanggan (CRM)
 | ID | Fitur | Status | Catatan Teknis / Detail |
 | :---: | :--- | :---: | :--- |
-| CRM-01 | Daftar Pelanggan & Analitik Kunjungan (`/customers`) | 🟢 Selesai | Menampilkan nama, kontak HP, alamat, total frekuensi servis, dan tanggal servis terakhir. |
-| CRM-02 | Hapus Data Pelanggan (*Soft Delete*) | 🟢 Selesai | Soft delete aman terintegrasi dengan proteksi relasi data servis. |
-| CRM-03 | Formulir Edit Manual Data Pelanggan | 🔴 Belum | Belum ada modal untuk edit nama, no telepon, atau alamat pelanggan langsung dari menu CRM. |
+| CRM-01 | Daftar Pelanggan, KPI, Filter Segmen & Sorting (`/customers`) | 🟢 Selesai | Menampilkan 4 KPI (Total, Baru Bulan Ini, Loyal, Perangkat), pencarian pintar nama/alamat/no. HP (`08`↔`62`), filter segmen, sorting, dan paginasi standar. |
+| CRM-02 | Hapus Data Pelanggan (*Soft Delete* Khusus Admin) | 🟢 Selesai | Soft delete aman via `AlertDialog`, proteksi RBAC backend & UI khusus `administrator`. |
+| CRM-03 | Formulir Tambah & Edit Manual Data Pelanggan | 🟢 Selesai | Modal Tambah/Edit nama, no. WhatsApp (`+62`), dan alamat dengan validasi unik ternormalisasi & deteksi arsip sampah. |
+| CRM-04 | Profil Pelanggan 360°, Pintasan WA & Export Excel (CSV) | 🟢 Selesai | Modal detail riwayat Servis, Perangkat, POS, Trade-In + Lifetime Value, tombol Chat WA, dan export CSV mengikuti filter aktif. |
 
 ---
 
@@ -95,27 +96,27 @@
 | WAI-09 | Floating Chatbot Web Publik (`/api/chatbot/ask`) | 🟢 Selesai | Widget obrolan mengambang di landing page publik dan katalog laptop. |
 | WAI-10 | Widget Live Chat Admin (`GlobalChatWidget`) | 🟢 Selesai | Admin/staf dapat membaca chat masuk dan membalas manual via antarmuka web. |
 | WAI-11 | AI Copilot Analisis Bisnis Toko | 🟢 Selesai | Menghasilkan ringkasan kesehatan finansial & servis toko di dashboard (di-cache 6 jam). |
-| WAI-12 | Monitoring & Metrik Evaluasi Skripsi (`/logs`) | 🟢 Selesai | Menghitung rata-rata skor keyakinan SVM, penghematan token LLM, dan tingkat otonomi bot. |
+| WAI-12 | Monitoring, Analitik AI & Export Data Skripsi (`/logs`) | 🟢 Selesai | 4 KPI skripsi (Akurasi SVM, Otonomi, Penghematan Token, Inbound), 2 pie chart interaktif, filter lengkap (`resolver`, `intent`, `status`, `direction`, rentang tanggal, pencarian HP), modal detail pesan, dan Export Excel (CSV). |
 
 ---
 
 ## 8. 👨‍💼 Modul Staf, Role & Hak Akses
 | ID | Fitur | Status | Catatan Teknis / Detail |
 | :---: | :--- | :---: | :--- |
-| USR-01 | Manajemen Staf / Pegawai (`/pegawai`) | 🟢 Selesai | Tambah pegawai baru, update profil, Spatie Roles (*administrator*, *teknisi*, *pegawai*). |
-| USR-02 | Reset Kata Sandi Staf | 🟢 Selesai | Kembalikan password ke default (`password`). |
-| USR-03 | Toggle Status Aktif Pegawai | 🟢 Selesai | Menonaktifkan staf yang cuti/keluar tanpa menghapus akunnya. |
-| USR-04 | Proteksi Tindakan Mandiri | 🟢 Selesai | Administrator dicegah menghapus atau menonaktifkan akunnya sendiri. |
+| USR-01 | Manajemen Staf / Pegawai, KPI & Aktivitas Kerja (`/pegawai`) | 🟢 Selesai | 4 KPI tim, tambah/edit pegawai (password awal opsional, normalisasi WA `+62`, deteksi arsip sampah), Spatie Roles (*administrator*, *teknisi*, *pegawai*), ringkasan aktivitas kerja, dan pintasan Chat WA. |
+| USR-02 | Reset Kata Sandi Staf | 🟢 Selesai | Kembalikan password ke default (`password`) sekaligus mencabut token login aktif (diblokir untuk akun sendiri). |
+| USR-03 | Toggle Status Aktif Pegawai | 🟢 Selesai | Menonaktifkan/mengaktifkan staf tanpa menghapus akun + otomatis mencabut token Sanctum saat dinonaktifkan. |
+| USR-04 | Proteksi Tindakan Mandiri | 🟢 Selesai | Administrator dicegah menghapus, menonaktifkan, menurunkan role, atau mereset password akunnya sendiri (badge *Anda* & role terkunci di UI). |
 
 ---
 
 ## 9. 🗑️ Modul Tempat Sampah & Arsip Data (`/sampah`)
 | ID | Fitur | Status | Catatan Teknis / Detail |
 | :---: | :--- | :---: | :--- |
-| TSH-01 | Pengarsipan Data Terhapus (*Recycle Bin*) | 🟢 Selesai | Menampung soft deletes dari Staf (User), Pelanggan (Customer), dan Nota Servis. |
-| TSH-02 | Aksi Pulihkan Data (*Restore*) | 🟢 Selesai | Mengembalikan record yang terhapus ke tabel asalnya. |
-| TSH-03 | Hapus Permanen (*Force Delete*) | 🟢 Selesai | Menghapus tuntas data dari database. |
-| TSH-04 | Dukungan Produk & Sparepart di Tempat Sampah | 🟡 Parsial | Model `Product` & `SparePart` sudah soft-delete, namun belum dimasukkan ke filter `/sampah`. |
+| TSH-01 | Pengarsipan Data Terhapus (*Recycle Bin* 5 Entitas) | 🟢 Selesai | Menampung soft deletes dari Pegawai, Pelanggan, Nota Servis, Produk Laptop, dan Sparepart dengan 5 kartu ringkasan klik-filter. |
+| TSH-02 | Aksi Pulihkan Data (*Restore* Aman) | 🟢 Selesai | Mengembalikan record dengan validasi keunikan `email`, `phone`, `slug`, dan `sku` agar tidak bentrok dengan data aktif. |
+| TSH-03 | Hapus Permanen (*Force Delete* + Proteksi FK) | 🟢 Selesai | Menghapus tuntas data (beserta file foto produk) dengan proteksi `QueryException` jika masih terhubung transaksi/servis. |
+| TSH-04 | Dukungan Produk & Sparepart di Tempat Sampah | 🟢 Selesai | `Product` dan `SparePart` kini terintegrasi penuh di `/sampah` (filter, pencarian SKU/slug, restore, dan force delete). |
 
 ---
 
@@ -124,10 +125,10 @@
 | :---: | :--- | :---: | :--- |
 | SET-01 | Konfigurasi Informasi Toko (`/settings/store`) | 🟢 Selesai | Nama toko, kontak WA/sosmed, jam operasional, alamat, maps embed, dan upload logo toko. |
 | SET-02 | Banner Slider Hero Landing Page | 🟢 Selesai | Upload multiple gambar slider dengan penyimpanan di disk public. |
-| SET-03 | Manajemen Testimoni Publik (`/testimonials`) | 🟢 Selesai | Moderasi ulasan dari publik: setujui (*approved*), tolak (*rejected*), atau hapus (*destroy*). |
+| SET-03 | Manajemen Testimoni Publik (`/testimonials`) | 🟢 Selesai | 4 KPI moderasi (Total, Menunggu, Disetujui, Rating Rata-Rata), filter status/rating/pencarian, paginasi standar, setujui/tolak/tunda, dan hapus via `AlertDialog`. |
 | SET-04 | Formulir Kirim Ulasan Publik | 🟢 Selesai | Form rating bintang dan komentar langsung dari landing page (`/`). |
-| SET-05 | Katalog Publik (`/katalog`) | 🟢 Selesai | Daftar laptop ready, detail spesifikasi, filter pencarian, dan tombol kontak WhatsApp toko. |
-| SET-06 | Konfigurasi WhatsApp Baileys (`/config/wa`) | 🟢 Selesai | QR Code scanner status koneksi server Node.js dan tombol logout sesi. |
+| SET-05 | Katalog Publik & Booking Online (`/katalog`) | 🟢 Selesai | Daftar laptop ready/booked/sold dengan label bahasa Indonesia, filter merk & pencarian spesifikasi, serta modal **Booking Sekarang** terhubung langsung ke `/sales/online` dan konfirmasi WA toko. |
+| SET-06 | Konfigurasi WhatsApp Baileys (`/config/wa`) | 🟢 Selesai | Deteksi 3 status (Terhubung / Menunggu QR / Server Offline), diagnostik URL & Token, polling adaptif, 4 KPI aktivitas WA harian, logout dengan feedback toast, dan form Uji Kirim Pesan WA. |
 
 ---
 

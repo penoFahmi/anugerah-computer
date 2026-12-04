@@ -16,33 +16,65 @@ use Inertia\Response;
 class ProcurementController extends Controller
 {
     /**
-     * Menampilkan halaman riwayat pengadaan dan data sparepart untuk form modal.
+     * Menampilkan riwayat pengadaan stok sparepart dengan filter lengkap dan KPI.
      */
     public function index(Request $request): Response
     {
-        // 1. Ambil riwayat uang keluar khusus untuk belanja stok (Kategori: BUY_SPAREPART)
         $query = Transaction::with('user:id,name')
-            ->where('category', TransactionCategory::BUY_SPAREPART->value)
-            ->latest('transaction_date');
+            ->where('category', TransactionCategory::BUY_SPAREPART->value);
 
-        // Fitur Pencarian (Mencari berdasarkan catatan/nama supplier)
-        if ($search = $request->search) {
-            $query->where('notes', 'like', "%{$search}%");
+        if ($search = trim((string) $request->input('search', ''))) {
+            $query->where(function ($q) use ($search) {
+                $q->where('notes', 'like', "%{$search}%")
+                    ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$search}%"));
+            });
         }
 
-        $procurements = $query->paginate($this->resolvePerPage($request))->withQueryString();
+        if ($method = $request->input('payment_method')) {
+            if ($method !== 'all') {
+                $query->where('payment_method', $method);
+            }
+        }
+
+        if ($request->filled('date_from')) {
+            $query->whereDate('transaction_date', '>=', $request->input('date_from'));
+        }
+
+        if ($request->filled('date_to')) {
+            $query->whereDate('transaction_date', '<=', $request->input('date_to'));
+        }
+
+        $filteredCount = (clone $query)->count();
+        $filteredExpense = (float) (clone $query)->sum('amount');
+
+        $monthExpense = (float) Transaction::where('category', TransactionCategory::BUY_SPAREPART->value)
+            ->whereYear('transaction_date', now()->year)
+            ->whereMonth('transaction_date', now()->month)
+            ->sum('amount');
+
+        $procurements = $query->latest('transaction_date')
+            ->paginate($this->resolvePerPage($request))
+            ->withQueryString();
 
         return Inertia::render('inventory/procurement/list', [
             'procurements' => $procurements,
+            'summary' => [
+                'total_count' => $filteredCount,
+                'filtered_expense' => $filteredExpense,
+                'month_expense' => $monthExpense,
+            ],
             'filters' => [
                 'search' => $request->input('search', ''),
+                'payment_method' => $request->input('payment_method', 'all'),
+                'date_from' => $request->input('date_from', ''),
+                'date_to' => $request->input('date_to', ''),
                 'per_page' => $this->resolvePerPageParam($request),
             ],
         ]);
     }
 
     /**
-     * Menyimpan transaksi pengadaan, mengupdate stok, dan harga terbaru.
+     * Menyimpan transaksi pengadaan, mengupdate stok, harga terbaru, dan mencatat pengeluaran kas.
      */
     public function store(Request $request): RedirectResponse
     {
@@ -54,20 +86,22 @@ class ProcurementController extends Controller
             'total_expense' => ['required', 'numeric', 'min:0'],
             'supplier_note' => ['nullable', 'string', 'max:255'],
             'payment_method' => ['nullable', 'in:cash,transfer,qris'],
+        ], [
+            'spare_part_id.required' => 'Silakan pilih sparepart dari daftar pencarian terlebih dahulu.',
+            'quantity.min' => 'Jumlah beli minimal 1 pcs.',
         ]);
 
         try {
             DB::transaction(function () use ($validated) {
-                // 1. Cari data barang di master
-                $sparepart = SparePart::findOrFail($validated['spare_part_id']);
+                $sparepart = SparePart::lockForUpdate()->findOrFail($validated['spare_part_id']);
 
-                // 2. Catat pengeluaran uang di tabel transactions (Buku Besar)
-                // Kita simpan detail barang yang dibeli di kolom 'notes'
-                $catatanBelanja = "Belanja {$validated['quantity']} Pcs {$sparepart->name}. ";
-                $catatanBelanja .= $validated['supplier_note'] ? "Supplier/Nota: {$validated['supplier_note']}" : '';
+                $catatanBelanja = "Belanja {$validated['quantity']} Pcs {$sparepart->name}";
+                if (! empty($validated['supplier_note'])) {
+                    $catatanBelanja .= ". Supplier/Nota: {$validated['supplier_note']}";
+                }
 
                 Transaction::create([
-                    'user_id' => auth()->id(), // Admin/Pegawai yang sedang login
+                    'user_id' => auth()->id(),
                     'type' => TransactionType::EXPENSE,
                     'category' => TransactionCategory::BUY_SPAREPART,
                     'amount' => $validated['total_expense'],
@@ -76,8 +110,6 @@ class ProcurementController extends Controller
                     'payment_method' => $validated['payment_method'] ?? 'cash',
                 ]);
 
-                // 3. Update stok dan harga master di tabel spare_parts
-                // Stok lama ditambah stok baru masuk, harga ditimpa dengan harga terbaru dari form
                 $sparepart->update([
                     'stock' => $sparepart->stock + $validated['quantity'],
                     'purchase_price' => $validated['new_purchase_price'],
@@ -87,15 +119,14 @@ class ProcurementController extends Controller
 
             Inertia::flash('toast', [
                 'type' => 'success',
-                'message' => 'Pengadaan berhasil dicatat. Stok dan harga katalog telah diperbarui!',
+                'message' => 'Pengadaan berhasil dicatat. Stok, harga katalog, dan arus kas telah diperbarui!',
             ]);
 
             return back();
-
         } catch (\Exception $e) {
             Inertia::flash('toast', [
                 'type' => 'error',
-                'message' => 'Terjadi kesalahan sistem saat memproses pengadaan: '.$e->getMessage(),
+                'message' => 'Terjadi kesalahan saat memproses pengadaan: '.$e->getMessage(),
             ]);
 
             return back();

@@ -1,5 +1,5 @@
 import { useForm } from '@inertiajs/react';
-import { Loader2, Save } from 'lucide-react';
+import { Calendar, Loader2, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatIndonesianPhone } from '@/lib/utils';
 
@@ -18,6 +18,14 @@ interface ExtendedService extends ServiceListItem {
 }
 
 export function ServiceDetailForm({ service }: { service: ExtendedService }) {
+    const toLocalDateTimeInput = (isoOrDate?: string | null) => {
+        if (!isoOrDate) return '';
+        const d = new Date(isoOrDate);
+        if (Number.isNaN(d.getTime())) return '';
+        const pad = (n: number) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+
     const { data, setData, put, processing, errors, transform } = useForm({
         name: service.customer?.name || '',
         phone: service.customer?.phone || '',
@@ -26,6 +34,7 @@ export function ServiceDetailForm({ service }: { service: ExtendedService }) {
         model: service.device?.model || '',
         complaint: service.complaint || '',
         equipments: service.equipments ? (typeof service.equipments === 'string' ? JSON.parse(service.equipments) : service.equipments) : [],
+        service_date: toLocalDateTimeInput(service.created_at),
         status: service.status || '',
         estimated_cost: service.estimated_cost ? Math.round(Number(service.estimated_cost)).toString() : '',
         final_cost: service.final_cost ? Math.round(Number(service.final_cost)).toString() : '',
@@ -94,8 +103,25 @@ export function ServiceDetailForm({ service }: { service: ExtendedService }) {
                                 <div className="space-y-1.5">
                                     <Label className="text-xs text-muted-foreground">Nomor WA</Label>
                                     <Input className="h-8 text-xs bg-background" value={data.phone} onChange={e => setData('phone', formatIndonesianPhone(e.target.value))} />
-                                    {errors.phone && <p className="text-[10px] text-destructive">{errors.phone}</p>}
+                                    {errors.phone && <p className="text-xs text-destructive">{errors.phone}</p>}
                                 </div>
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <Label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                    <Calendar className="h-3.5 w-3.5" />
+                                    Tanggal &amp; Jam Masuk Servis (Backdate)
+                                </Label>
+                                <Input
+                                    type="datetime-local"
+                                    className="h-8 bg-background font-mono text-xs"
+                                    value={data.service_date}
+                                    onChange={(e) => setData('service_date', e.target.value)}
+                                />
+                                <p className="text-xs text-muted-foreground">
+                                    Koreksi tanggal masuk jika sebelumnya salah/telat input (transaksi DP ikut disinkronkan).
+                                </p>
+                                {errors.service_date && <p className="text-xs text-destructive">{errors.service_date}</p>}
                             </div>
                         </div>
 

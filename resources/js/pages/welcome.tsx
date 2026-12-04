@@ -1,17 +1,18 @@
 import { Head } from '@inertiajs/react';
-import { useState, useEffect } from 'react';
-import { FloatingChatbot } from '@/components/chatbot/floating-chatbot';
-import { ProductList } from '@/components/landing/product-list';
-import { LandingProps } from '@/types/landing';
+import { useEffect, useState } from 'react';
 
-// Diimpor dari komponen hasil ekstraksi
-import { Navbar } from '@/components/landing/navbar';
-import { HeroSection } from '@/components/landing/hero-section';
+import { FloatingChatbot } from '@/components/chatbot/floating-chatbot';
+import { BookingModal } from '@/components/landing/booking-modal';
 import { FeaturesSection } from '@/components/landing/features-section';
-import { ServicesSection } from '@/components/landing/services-section';
-import { LocationSection } from '@/components/landing/location-section';
-import { TestimonialSection } from '@/components/landing/testimonial-section';
 import { Footer } from '@/components/landing/footer';
+import { HeroSection } from '@/components/landing/hero-section';
+import { LocationSection } from '@/components/landing/location-section';
+import { Navbar } from '@/components/landing/navbar';
+import { ProductList } from '@/components/landing/product-list';
+import { ServicesSection } from '@/components/landing/services-section';
+import { TestimonialSection } from '@/components/landing/testimonial-section';
+import { useFlashToast } from '@/hooks/use-flash-toast';
+import type { LandingProduct, LandingProps } from '@/types/landing';
 
 const defaultStore = {
     store_name: 'Anugerah Computer',
@@ -44,12 +45,15 @@ const defaultStore = {
 };
 
 export default function LandingPage({ products = [], store: dbStore, testimonials = [] }: LandingProps & { testimonials?: any[] }) {
+    useFlashToast();
+
     const store = dbStore || defaultStore;
     const services = Array.isArray(store.services) && store.services.length > 0 ? store.services : defaultStore.services;
     const features = Array.isArray(store.features) && store.features.length > 0 ? store.features : defaultStore.features;
     const sliderImages = Array.isArray(store.slider_images) ? store.slider_images : [];
 
     const [currentSlide, setCurrentSlide] = useState(0);
+    const [bookingLaptop, setBookingLaptop] = useState<LandingProduct | null>(null);
 
     useEffect(() => {
         if (sliderImages.length > 1) {
@@ -79,7 +83,7 @@ export default function LandingPage({ products = [], store: dbStore, testimonial
             <section id="katalog" className="py-32 relative z-10">
                 <div className="absolute inset-0 bg-gradient-to-b from-transparent via-primary/5 to-transparent z-0" />
                 <div className="relative z-10">
-                    <ProductList products={products} />
+                    <ProductList products={products} onBook={(selected) => setBookingLaptop(selected)} />
                 </div>
             </section>
             
@@ -88,6 +92,11 @@ export default function LandingPage({ products = [], store: dbStore, testimonial
             <Footer store={store} />
 
             <FloatingChatbot />
+            <BookingModal
+                laptop={bookingLaptop}
+                store={store}
+                onClose={() => setBookingLaptop(null)}
+            />
         </div>
     );
 }

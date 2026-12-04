@@ -3,111 +3,196 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\User;
 use App\Models\Customer;
+use App\Models\Product;
 use App\Models\ServiceOrder;
-use Illuminate\Http\Request;
-use Inertia\Inertia;
-use Inertia\Response;
+use App\Models\SparePart;
+use App\Models\User;
+use Carbon\Carbon;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Inertia;
+use Inertia\Response;
 
 class TrashController extends Controller
 {
     /**
-     * Menampilkan daftar semua data yang dihapus (Soft Deletes).
-     * Menggabungkan Pegawai, Pelanggan, dan Pesanan Servis ke dalam satu koleksi paginasi.
+     * Normalisasi nomor telepon untuk pencarian (08... -> 628...).
+     */
+    private function normalizePhone(?string $value): string
+    {
+        if (! $value) {
+            return '';
+        }
+
+        $clean = preg_replace('/[^0-9]/', '', $value) ?? '';
+
+        if ($clean === '') {
+            return '';
+        }
+
+        if (str_starts_with($clean, '0')) {
+            return '62'.substr($clean, 1);
+        }
+
+        if (str_starts_with($clean, '8')) {
+            return '62'.$clean;
+        }
+
+        return $clean;
+    }
+
+    /**
+     * Menampilkan daftar semua data yang dihapus sementara (Soft Deletes):
+     * Pegawai, Pelanggan, Pesanan Servis, Produk Laptop, dan Sparepart.
      */
     public function index(Request $request): Response
     {
-        $search = $request->input('search');
-        $typeFilter = $request->input('type', 'all');
+        $search = trim((string) $request->input('search', ''));
+        $normalizedPhone = $this->normalizePhone($search);
+        $typeFilter = (string) $request->input('type', 'all');
         $perPage = $this->resolvePerPageParam($request);
         $limit = $this->resolvePerPage($request);
 
         $trashItems = collect();
 
-        // 1. Kumpulkan Sampah: Pegawai (User)
+        // 1. Pegawai (User)
         if ($typeFilter === 'all' || $typeFilter === 'pegawai') {
             $usersQuery = User::onlyTrashed();
 
-            if ($search) {
-                $usersQuery->where(function ($q) use ($search) {
+            if ($search !== '') {
+                $usersQuery->where(function ($q) use ($search, $normalizedPhone) {
                     $q->where('name', 'like', "%{$search}%")
-                      ->orWhere('email', 'like', "%{$search}%");
+                        ->orWhere('email', 'like', "%{$search}%")
+                        ->orWhere('phone_number', 'like', "%{$search}%");
+                    if ($normalizedPhone !== '' && $normalizedPhone !== $search) {
+                        $q->orWhere('phone_number', 'like', "%{$normalizedPhone}%");
+                    }
                 });
             }
 
-            $users = $usersQuery->get()->map(function ($user) {
-                return [
-                    'id' => $user->id,
-                    'type' => 'pegawai',
-                    'category_label' => 'Pegawai',
-                    'data_info' => $user->name . ' (' . $user->email . ')',
-                    'deleted_timestamp' => $user->deleted_at, // Dipertahankan untuk kebutuhan sorting
-                    'deleted_at' => $user->deleted_at->format('d M Y, H:i'),
-                ];
-            });
+            $users = $usersQuery->get()->map(fn (User $user) => [
+                'id' => $user->id,
+                'type' => 'pegawai',
+                'category_label' => 'Pegawai',
+                'data_info' => $user->name.' ('.$user->email.')',
+                'deleted_timestamp' => $user->deleted_at,
+                'deleted_at' => Carbon::parse($user->deleted_at)->locale('id')->translatedFormat('d M Y, H:i'),
+            ]);
             $trashItems = $trashItems->merge($users);
         }
 
-        // 2. Kumpulkan Sampah: Pelanggan (Customer)
+        // 2. Pelanggan (Customer)
         if ($typeFilter === 'all' || $typeFilter === 'customer') {
             $customerQuery = Customer::onlyTrashed();
-            
-            if ($search) {
-                $customerQuery->where(function ($q) use ($search) {
+
+            if ($search !== '') {
+                $customerQuery->where(function ($q) use ($search, $normalizedPhone) {
                     $q->where('name', 'like', "%{$search}%")
-                      ->orWhere('phone', 'like', "%{$search}%");
+                        ->orWhere('phone', 'like', "%{$search}%");
+                    if ($normalizedPhone !== '' && $normalizedPhone !== $search) {
+                        $q->orWhere('phone', 'like', "%{$normalizedPhone}%");
+                    }
                 });
             }
 
-            $customers = $customerQuery->get()->map(function ($customer) {
-                return [
-                    'id' => $customer->id,
-                    'type' => 'customer',
-                    'category_label' => 'Pelanggan',
-                    'data_info' => $customer->name . ' (' . $customer->phone . ')',
-                    'deleted_timestamp' => $customer->deleted_at,
-                    'deleted_at' => $customer->deleted_at->format('d M Y, H:i'),
-                ];
-            });
+            $customers = $customerQuery->get()->map(fn (Customer $customer) => [
+                'id' => $customer->id,
+                'type' => 'customer',
+                'category_label' => 'Pelanggan',
+                'data_info' => $customer->name.' (+'.$customer->phone.')',
+                'deleted_timestamp' => $customer->deleted_at,
+                'deleted_at' => Carbon::parse($customer->deleted_at)->locale('id')->translatedFormat('d M Y, H:i'),
+            ]);
             $trashItems = $trashItems->merge($customers);
         }
 
-        // 3. Kumpulkan Sampah: Pesanan Servis (Service Order)
+        // 3. Pesanan Servis (ServiceOrder)
         if ($typeFilter === 'all' || $typeFilter === 'servis') {
-            // OPTIMASI: Eager loading customer (termasuk yang di-trash) untuk mencegah N+1 Query Issue
             $serviceQuery = ServiceOrder::onlyTrashed()
-                ->with(['customer' => fn($q) => $q->withTrashed()]);
+                ->with([
+                    'customer' => fn ($q) => $q->withTrashed(),
+                    'device' => fn ($q) => $q->withTrashed(),
+                ]);
 
-            if ($search) {
+            if ($search !== '') {
                 $serviceQuery->where(function ($q) use ($search) {
                     $q->where('order_number', 'like', "%{$search}%")
-                      ->orWhereHas('customer', function($qCust) use ($search) {
-                          $qCust->where('name', 'like', "%{$search}%");
-                      });
+                        ->orWhereHas('customer', function ($qCust) use ($search) {
+                            $qCust->withTrashed()->where('name', 'like', "%{$search}%");
+                        });
                 });
             }
 
-            $services = $serviceQuery->get()->map(function ($service) {
+            $services = $serviceQuery->get()->map(function (ServiceOrder $service) {
+                $deviceName = trim(($service->device?->brand ?? '').' '.($service->device?->model ?? ''));
+                $suffix = $deviceName !== '' ? " — {$deviceName}" : '';
+
                 return [
                     'id' => $service->id,
                     'type' => 'servis',
                     'category_label' => 'Servis',
-                    'data_info' => $service->order_number . ' (' . ($service->customer->name ?? 'N/A') . ')',
+                    'data_info' => $service->order_number.' ('.($service->customer?->name ?? 'N/A').')'.$suffix,
                     'deleted_timestamp' => $service->deleted_at,
-                    'deleted_at' => $service->deleted_at->format('d M Y, H:i'),
+                    'deleted_at' => Carbon::parse($service->deleted_at)->locale('id')->translatedFormat('d M Y, H:i'),
                 ];
             });
             $trashItems = $trashItems->merge($services);
         }
 
-        // 4. Sorting Global (Data yang paling baru dihapus berada di paling atas)
+        // 4. Produk Laptop / PC (Product)
+        if ($typeFilter === 'all' || $typeFilter === 'product') {
+            $productQuery = Product::onlyTrashed();
+
+            if ($search !== '') {
+                $productQuery->where(function ($q) use ($search) {
+                    $q->where('name', 'like', "%{$search}%")
+                        ->orWhere('brand', 'like', "%{$search}%")
+                        ->orWhere('slug', 'like', "%{$search}%");
+                });
+            }
+
+            $products = $productQuery->get()->map(fn (Product $product) => [
+                'id' => $product->id,
+                'type' => 'product',
+                'category_label' => 'Produk Laptop',
+                'data_info' => $product->name.($product->brand ? " ({$product->brand})" : ''),
+                'deleted_timestamp' => $product->deleted_at,
+                'deleted_at' => Carbon::parse($product->deleted_at)->locale('id')->translatedFormat('d M Y, H:i'),
+            ]);
+            $trashItems = $trashItems->merge($products);
+        }
+
+        // 5. Sparepart (SparePart)
+        if ($typeFilter === 'all' || $typeFilter === 'sparepart') {
+            $sparePartQuery = SparePart::onlyTrashed();
+
+            if ($search !== '') {
+                $sparePartQuery->where(function ($q) use ($search) {
+                    $q->where('name', 'like', "%{$search}%")
+                        ->orWhere('sku', 'like', "%{$search}%");
+                });
+            }
+
+            $spareParts = $sparePartQuery->get()->map(fn (SparePart $part) => [
+                'id' => $part->id,
+                'type' => 'sparepart',
+                'category_label' => 'Sparepart',
+                'data_info' => $part->name.($part->sku ? " [SKU: {$part->sku}]" : ''),
+                'deleted_timestamp' => $part->deleted_at,
+                'deleted_at' => Carbon::parse($part->deleted_at)->locale('id')->translatedFormat('d M Y, H:i'),
+            ]);
+            $trashItems = $trashItems->merge($spareParts);
+        }
+
+        // Sorting global (terbaru dihapus di atas)
         $trashItems = $trashItems->sortByDesc('deleted_timestamp')->values();
 
-        // 5. Manual Pagination untuk Laravel Collection
+        // Manual Pagination
         $page = Paginator::resolveCurrentPage() ?: 1;
         $paginatedItems = new LengthAwarePaginator(
             $trashItems->forPage($page, $limit)->values(),
@@ -117,18 +202,33 @@ class TrashController extends Controller
             ['path' => Paginator::resolveCurrentPath(), 'query' => $request->query()]
         );
 
+        // Ringkasan jumlah arsip per kategori
+        $pegawaiCount = User::onlyTrashed()->count();
+        $customerCount = Customer::onlyTrashed()->count();
+        $servisCount = ServiceOrder::onlyTrashed()->count();
+        $productCount = Product::onlyTrashed()->count();
+        $sparepartCount = SparePart::onlyTrashed()->count();
+
         return Inertia::render('sampah/list', [
             'trashItems' => $paginatedItems,
+            'summary' => [
+                'total' => $pegawaiCount + $customerCount + $servisCount + $productCount + $sparepartCount,
+                'pegawai' => $pegawaiCount,
+                'customer' => $customerCount,
+                'servis' => $servisCount,
+                'product' => $productCount,
+                'sparepart' => $sparepartCount,
+            ],
             'filters' => [
-                'search' => $search ?? '',
+                'search' => $search,
                 'type' => $typeFilter,
                 'per_page' => $perPage,
-            ]
+            ],
         ]);
     }
 
     /**
-     * Memulihkan data dari tempat sampah berdasarkan tipe entitasnya.
+     * Memulihkan data dari Arsip Data berdasarkan tipe entitasnya.
      */
     public function restore(Request $request, string $type, string|int $id): RedirectResponse
     {
@@ -138,39 +238,80 @@ class TrashController extends Controller
             case 'pegawai':
                 $record = User::onlyTrashed()->findOrFail($id);
 
-                // Proteksi: Mencegah pemulihan jika email sudah didaur ulang untuk akun baru
                 if (User::where('email', $record->email)->exists()) {
                     Inertia::flash('toast', [
                         'type' => 'error',
-                        'message' => 'Gagal memulihkan! Email Pegawai ini sudah digunakan oleh akun lain yang aktif.'
+                        'message' => 'Gagal memulihkan! Email pegawai ini sudah digunakan oleh akun lain yang aktif.',
                     ]);
+
+                    return back();
+                }
+
+                if ($record->phone_number && User::where('phone_number', $record->phone_number)->exists()) {
+                    Inertia::flash('toast', [
+                        'type' => 'error',
+                        'message' => 'Gagal memulihkan! Nomor WhatsApp pegawai ini sudah digunakan oleh akun lain yang aktif.',
+                    ]);
+
                     return back();
                 }
 
                 $record->restore();
-                $message = 'Data Pegawai berhasil dipulihkan.';
+                $message = "Data Pegawai ({$record->name}) berhasil dipulihkan.";
                 break;
 
             case 'customer':
                 $record = Customer::onlyTrashed()->findOrFail($id);
-                
-                // Proteksi: Mencegah pemulihan jika nomor telepon sudah didaur ulang
-                if (Customer::where('phone', $record->phone)->exists()) {
+
+                if ($record->phone && Customer::where('phone', $record->phone)->exists()) {
                     Inertia::flash('toast', [
-                        'type' => 'error', 
-                        'message' => 'Gagal memulihkan! Nomor WhatsApp ini sudah dipakai oleh pelanggan lain yang aktif.'
+                        'type' => 'error',
+                        'message' => 'Gagal memulihkan! Nomor WhatsApp ini sudah dipakai oleh pelanggan lain yang aktif.',
                     ]);
+
                     return back();
                 }
-                
+
                 $record->restore();
-                $message = 'Data Pelanggan berhasil dipulihkan.';
+                $message = "Data Pelanggan ({$record->name}) berhasil dipulihkan.";
                 break;
 
             case 'servis':
                 $record = ServiceOrder::onlyTrashed()->findOrFail($id);
                 $record->restore();
-                $message = 'Data Pesanan Servis berhasil dipulihkan.';
+                $message = "Nota Servis ({$record->order_number}) berhasil dipulihkan.";
+                break;
+
+            case 'product':
+                $record = Product::onlyTrashed()->findOrFail($id);
+
+                if ($record->slug && Product::where('slug', $record->slug)->exists()) {
+                    Inertia::flash('toast', [
+                        'type' => 'error',
+                        'message' => 'Gagal memulihkan! Slug produk ini sudah dipakai produk lain yang aktif.',
+                    ]);
+
+                    return back();
+                }
+
+                $record->restore();
+                $message = "Produk ({$record->name}) berhasil dipulihkan ke katalog.";
+                break;
+
+            case 'sparepart':
+                $record = SparePart::onlyTrashed()->findOrFail($id);
+
+                if ($record->sku && SparePart::where('sku', $record->sku)->exists()) {
+                    Inertia::flash('toast', [
+                        'type' => 'error',
+                        'message' => 'Gagal memulihkan! Kode SKU sparepart ini sudah dipakai sparepart lain yang aktif.',
+                    ]);
+
+                    return back();
+                }
+
+                $record->restore();
+                $message = "Sparepart ({$record->name}) berhasil dipulihkan ke inventaris.";
                 break;
 
             default:
@@ -179,50 +320,73 @@ class TrashController extends Controller
 
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => $message
+            'message' => $message,
         ]);
 
         return back();
     }
 
     /**
-     * Menghapus data secara permanen dari basis data (Force Delete).
+     * Menghapus data secara permanen dari basis data (Force Delete) dengan proteksi relasi FK.
      */
     public function forceDelete(Request $request, string $type, string|int $id): RedirectResponse
     {
-        $message = '';
+        try {
+            $message = '';
 
-        switch ($type) {
-            case 'pegawai':
-                $record = User::onlyTrashed()->findOrFail($id);
-                $record->forceDelete();
-                $message = 'Data Pegawai telah dihapus secara permanen.';
-                break;
+            switch ($type) {
+                case 'pegawai':
+                    $record = User::onlyTrashed()->findOrFail($id);
+                    $record->tokens()->delete();
+                    $record->forceDelete();
+                    $message = 'Data Pegawai telah dihapus secara permanen.';
+                    break;
 
-            case 'customer':
-                $record = Customer::onlyTrashed()->findOrFail($id);
-                // Relasi perangkat (devices) harus dikonfigurasi cascade jika ingin ikut terhapus,
-                // atau dihapus manual di sini jika menggunakan restrict.
-                $record->forceDelete();
-                $message = 'Data Pelanggan telah dihapus secara permanen.';
-                break;
+                case 'customer':
+                    $record = Customer::onlyTrashed()->findOrFail($id);
+                    $record->forceDelete();
+                    $message = 'Data Pelanggan telah dihapus secara permanen.';
+                    break;
 
-            case 'servis':
-                $record = ServiceOrder::onlyTrashed()->findOrFail($id);
-                $record->forceDelete();
-                $message = 'Data Pesanan Servis telah dihapus secara permanen.';
-                break;
+                case 'servis':
+                    $record = ServiceOrder::onlyTrashed()->findOrFail($id);
+                    $record->forceDelete();
+                    $message = 'Data Pesanan Servis telah dihapus secara permanen.';
+                    break;
 
-            default:
-                abort(404, 'Tipe data tidak dikenali sistem.');
+                case 'product':
+                    $record = Product::onlyTrashed()->findOrFail($id);
+                    $imagePath = $record->image_path;
+                    $record->forceDelete();
+
+                    if ($imagePath) {
+                        $cleanPath = ltrim(str_replace('/storage/', '', $imagePath), '/');
+                        Storage::disk('public')->delete($cleanPath);
+                    }
+                    $message = 'Data Produk telah dihapus secara permanen.';
+                    break;
+
+                case 'sparepart':
+                    $record = SparePart::onlyTrashed()->findOrFail($id);
+                    $record->forceDelete();
+                    $message = 'Data Sparepart telah dihapus secara permanen.';
+                    break;
+
+                default:
+                    abort(404, 'Tipe data tidak dikenali sistem.');
+            }
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => $message,
+            ]);
+        } catch (QueryException $e) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'Data tidak dapat dihapus permanen karena masih terhubung dengan riwayat nota servis atau transaksi keuangan.',
+            ]);
         }
-
-        Inertia::flash('toast', [
-            'type' => 'success',
-            'message' => $message
-        ]);
 
         return back();
     }
 }
-

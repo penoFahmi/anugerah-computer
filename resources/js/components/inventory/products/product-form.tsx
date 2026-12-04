@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import { Loader2, UploadCloud, X } from 'lucide-react';
 import { useState, useRef } from 'react';
 import type { FormEventHandler } from 'react';
@@ -17,6 +17,9 @@ interface Props {
 
 export function ProductForm({ product, onSuccess }: Props) {
     const isEdit = !!product;
+    const { auth } = usePage<any>().props;
+    const isAdmin = Boolean(auth?.user?.roles?.includes('administrator'));
+    const showHppInput = isAdmin || !isEdit;
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [previewUrl, setPreviewUrl] = useState<string | null>(product?.image_path ? `/storage/${product.image_path}` : null);
 
@@ -117,16 +120,23 @@ export function ProductForm({ product, onSuccess }: Props) {
                             <Input value={data.storage} onChange={e => setData('storage', e.target.value)} placeholder="Cth: 512GB SSD NVMe" />
                         </div>
                     </div>
+
+                    <div className="grid gap-2">
+                        <Label>VGA / Kartu Grafis (Opsional)</Label>
+                        <Input value={data.vga} onChange={e => setData('vga', e.target.value)} placeholder="Cth: NVIDIA RTX 3050 4GB / Intel Iris Xe" />
+                    </div>
                 </div>
             </div>
 
             {/* BAWAH: Harga, Garansi, Kondisi */}
-            <div className="grid md:grid-cols-3 gap-4 border-t pt-4">
-                <div className="grid gap-2">
-                    <Label>Harga Modal (HPP) <span className="text-destructive">*</span></Label>
-                    <Input className="font-mono" value={formatNumberWithDots(data.purchase_price)} onChange={e => setData('purchase_price', e.target.value.replace(/\D/g, ''))} required />
-                    <InputError message={errors.purchase_price} />
-                </div>
+            <div className={`grid gap-4 border-t pt-4 ${showHppInput ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
+                {showHppInput && (
+                    <div className="grid gap-2">
+                        <Label>Harga Modal (HPP) <span className="text-destructive">*</span></Label>
+                        <Input className="font-mono" value={formatNumberWithDots(data.purchase_price)} onChange={e => setData('purchase_price', e.target.value.replace(/\D/g, ''))} required />
+                        <InputError message={errors.purchase_price} />
+                    </div>
+                )}
                 <div className="grid gap-2">
                     <Label>Harga Jual <span className="text-destructive">*</span></Label>
                     <Input className="font-mono" value={formatNumberWithDots(data.selling_price)} onChange={e => setData('selling_price', e.target.value.replace(/\D/g, ''))} required />

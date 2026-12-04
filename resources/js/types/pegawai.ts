@@ -1,4 +1,4 @@
-import type { PaginatedData, GlobalPageProps } from './global';
+import type { GlobalPageProps, PaginatedData } from './global';
 
 export interface Role {
     id: number;
@@ -12,11 +12,28 @@ export interface Pegawai {
     phone_number: string | null;
     is_active: boolean;
     role: string;
+    is_current_user?: boolean;
+    handled_services_count?: number;
+    created_services_count?: number;
+    pos_transactions_count?: number;
+    created_at_formatted?: string;
+}
+
+export type PaginatedPegawai = PaginatedData<Pegawai>;
+
+export interface PegawaiSummary {
+    total_staff: number;
+    active_staff: number;
+    inactive_staff: number;
+    teknisi_count: number;
+    pegawai_count: number;
+    admin_count: number;
 }
 
 export interface PegawaiPageProps extends GlobalPageProps {
-    pegawais: PaginatedData<Pegawai>; // <-- Menggunakan Generic Type
+    pegawais: PaginatedPegawai;
     roles: Role[];
+    summary: PegawaiSummary;
     filters: {
         search: string | null;
         status: string | null;

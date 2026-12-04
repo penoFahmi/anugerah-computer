@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import { Loader2, ShieldAlert } from 'lucide-react';
 import type { FormEventHandler } from 'react';
 import InputError from '@/components/ui/input-error';
@@ -16,6 +16,9 @@ interface Props {
 
 export function SparepartForm({ part, onSuccess }: Props) {
     const isEdit = !!part;
+    const { auth } = usePage<any>().props;
+    const isAdmin = Boolean(auth?.user?.roles?.includes('administrator'));
+    const showHppInput = isAdmin || !isEdit;
 
     const { data, setData, post, put, processing, errors, reset, clearErrors } = useForm({
         sku: part?.sku ?? '',
@@ -73,15 +76,17 @@ export function SparepartForm({ part, onSuccess }: Props) {
                 <InputError message={errors.sku} />
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
-                <div className="grid gap-2">
-                    <Label htmlFor="purchase_price">Harga Modal <span className="text-destructive">*</span></Label>
-                    <div className="relative">
-                        <span className="absolute left-3 top-2 text-sm text-muted-foreground">Rp</span>
-                        <Input id="purchase_price" className="pl-9 font-mono" value={formatNumberWithDots(data.purchase_price)} onChange={(e) => setData('purchase_price', e.target.value.replace(/\D/g, ''))} disabled={processing} required />
+            <div className={showHppInput ? 'grid grid-cols-2 gap-4' : 'grid grid-cols-1 gap-4'}>
+                {showHppInput && (
+                    <div className="grid gap-2">
+                        <Label htmlFor="purchase_price">Harga Modal <span className="text-destructive">*</span></Label>
+                        <div className="relative">
+                            <span className="absolute left-3 top-2 text-sm text-muted-foreground">Rp</span>
+                            <Input id="purchase_price" className="pl-9 font-mono" value={formatNumberWithDots(data.purchase_price)} onChange={(e) => setData('purchase_price', e.target.value.replace(/\D/g, ''))} disabled={processing} required />
+                        </div>
+                        <InputError message={errors.purchase_price} />
                     </div>
-                    <InputError message={errors.purchase_price} />
-                </div>
+                )}
                 <div className="grid gap-2">
                     <Label htmlFor="selling_price">Harga Jual <span className="text-destructive">*</span></Label>
                     <div className="relative">

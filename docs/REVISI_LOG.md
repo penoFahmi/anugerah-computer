@@ -4,6 +4,135 @@ Dokumen ini mencatat setiap perubahan, perbaikan bug, penyesuaian logika bisnis,
 
 ---
 
+### [2026-12-04] - Penyempurnaan Menyeluruh Modul Transaksi & Penjualan (`/sales/pos`, `/sales/trade-in`, `/sales/online`) + Booking Online Katalog Publik (`/katalog`)
+- **Kategori**: Modul Penjualan & Kasir (POS), Trade-In, Pesanan Daring (`POS-05`), Booking Publik (`POS-06`) & RBAC
+- **Perubahan yang Dilakukan**:
+  1. **Kasir POS (`/sales/pos` — `PosController.php`, `types/pos.ts`, `pos-cart.tsx`, `receipt-modal.tsx`, `sales/pos/list.tsx`)**:
+     - Menambahkan pilihan metode pembayaran **`Tunai` / `Transfer` / `QRIS`** di keranjang (otomatis mengisi uang bayar pas untuk `Transfer`/`QRIS`), pencatatan nama item asli dari database pada struk (tidak lagi tertulis `"Item"`), dan pemilihan opsional **Pelanggan (CRM)** yang tertaut ke riwayat transaksi.
+     - Memperbaiki struk belanja agar dinamis mengikuti `StoreSetting` (nama toko, alamat, no. HP), menampilkan nama kasir, pelanggan, waktu transaksi, serta metode pembayaran.
+     - Menambahkan refresh katalog otomatis (`refreshKey`) pasca checkout, memblokir penambahan sparepart non-inden bersaldo habis/minus, memperbaiki stale closure shortcut keyboard **`F2`**, serta menambahkan **Modal Riwayat POS Hari Ini** dengan tombol cetak ulang struk.
+  2. **Pembelian Bekas / Trade-In (`/sales/trade-in` — `TradeInController.php`, `trade-in-table.tsx`, `sales/trade-in/list.tsx`, `routes/web.php`)**:
+     - Memproteksi seluruh rute `sales/*` dalam grup RBAC `role:administrator|pegawai`.
+     - Memperbaiki kebocoran pencarian `orWhere` & menormalisasi pencarian nomor HP (`08`↔`62`), menambahkan **3 Kartu KPI**, filter metode bayar & rentang tanggal, badge metode bayar, dan **Modal Detail Transaksi**.
+     - Menambahkan fitur **"Masukkan ke Katalog Laptop"** (`POST /sales/trade-in/{purchaseOrder}/promote`) agar unit bekas yang baru dibeli dapat langsung dipublikasikan ke `products` (`status = ready`) dengan HPP dan foto otomatis terisi.
+  3. **Pesanan Daring Admin (`POS-05` — `OnlineBookingController.php`, `online-booking-table.tsx`, `sales/online-booking/list.tsx`)**:
+     - Menuntaskan alur aksi manajemen booking (`PATCH /sales/online/{onlineBooking}/status`): **Konfirmasi** (memperpanjang masa tahan unit 24 jam), **Selesaikan & Bayar** (modal pilih metode bayar & diskon → otomatis buat/tautkan `Customer`, `PosTransaction`, `PosTransactionItem`, catat kas masuk `POS_RETAIL`, dan ubah status laptop menjadi `sold`), serta **Batalkan** via `AlertDialog` yang otomatis mengembalikan status laptop ke `ready`.
+     - Menambahkan **4 Kartu KPI klik-filter**, perbaikan badge status enum (`pending`/`confirmed`/`success`/`cancelled`), indikator kedaluwarsa, pencarian HP ternormalisasi, dan pintasan Chat WA langsung ke pemesan.
+  4. **Formulir Booking Online Katalog Publik (`POS-06` — `LandingController::bookProduct`, `booking-modal.tsx`, `product-card.tsx`, `product-list.tsx`, `catalog.tsx`, `welcome.tsx`)**:
+     - Menambahkan endpoint publik `POST /katalog/book` (`throttle:10,1`) dengan `Product::lockForUpdate()` yang memvalidasi status `ready`, menerbitkan nomor `BKG-YYYYMMDD-XXX`, menahan unit selama 24 jam (`status = booked`), dan menormalisasi nomor WhatsApp pelanggan.
+     - Membangun **`BookingModal`** pada `/katalog` dan beranda (`/`) dengan preview unit, info hold 24 jam, tampilan **Booking Berhasil** beserta tombol salin kode booking & tombol **Konfirmasi via WhatsApp Toko** (pre-filled pesan otomatis), label status bahasa Indonesia (`Tersedia`, `Di-Booking`, `Terjual`), serta mengaktifkan `useFlashToast()` pada halaman publik.
+- **Dampak**: Seluruh modul web operasional (Servis, Kanban, Garansi, POS, Trade-In, Booking Online Publik & Admin, Inventaris, Keuangan, CRM, Pegawai, WA Gateway, Testimoni, Log AI, dan Arsip Data) kini 100% terintegrasi dari hulu ke hilir.
+
+---
+
+### [2026-12-04] - Penyempurnaan Modul Layanan Servis (`/services`), Kanban (`/kanban`), Garansi (`/garansi`) & Dukungan Backdate Tanggal Servis
+- **Kategori**: Modul Layanan Servis, Papan Teknisi (Kanban), Garansi & Operasional Bengkel
+- **Perubahan yang Dilakukan**:
+  1. **Input & Koreksi Tanggal Masuk Servis / Backdate (`StoreServiceOrderRequest`, `UpdateServiceOrderRequest`, `ServiceOrderController`, `service-form-modal.tsx`, `service-detail-form.tsx`)**:
+     - Menambahkan input **`service_date` (`datetime-local`)** tanpa migrasi database baru (memanfaatkan `service_orders.created_at` dan `transactions.transaction_date`).
+     - Saat registrasi servisan lama (*backdate*), No. Nota otomatis mengikuti tanggal tersebut (`SRV-YYYYMMDD-XXX`) dan tanggal transaksi DP di buku kas ikut disinkronkan.
+     - Pada form Edit Lengkap Servis (`/services/{id}`), Admin/Pegawai dapat mengoreksi tanggal masuk servis sekaligus menyinkronkan tanggal transaksi DP terkait.
+  2. **Perbaikan Kritis Modul Garansi (`WarrantyController.php`, `garansi/list.tsx`, `warranty-table.tsx`, `types/warranty.ts`)**:
+     - Memperbaiki bug perbandingan enum `$w->status === 'active'` yang sebelumnya menyebabkan garansi kedaluwarsa tetap tampil `Aktif`.
+     - Memperbaiki filter **`Sudah Diklaim` (`claim_count > 0`)**, membungkus query pencarian dalam closure agar tidak membocorkan filter status, menormalisasi pencarian nomor HP (`08`↔`62`), serta memblokir klaim pada garansi `void` atau `expired` di backend.
+     - Menambahkan **4 Kartu KPI Garansi** (*Aktif*, *Akan Habis ≤ 7 Hari*, *Pernah Diklaim*, *Kedaluwarsa/Hangus*), indikator **Sisa Hari Garansi**, format nomor WA `+62`, dan tampilan alasan *Void*.
+  3. **Upgrade Daftar Antrean Servis (`ServiceOrderController::index`, `services/list.tsx`, `service-filters.tsx`, `service-status-tabs.tsx`, `service-table.tsx`)**:
+     - Menambahkan **4 Kartu KPI Operasional** (*Unit di Toko*, *Sedang Dikerjakan*, *Siap Diambil*, *Menginap > 3 Hari*), angka counter di setiap tab status, serta filter **Periode (`Hari Ini`/`Minggu Ini`/`Bulan Ini`/`Menginap > 3 Hari`)**, **Tipe Perangkat**, dan **Teknisi**.
+     - Menampilkan nama **Teknisi** penanggung jawab, badge **SLA Aging** (`≥ 3 hari` kuning, `≥ 7 hari` merah) untuk unit aktif, format nomor `+62`, dan memperbaiki deteksi badge `Klaim Garansi`.
+  4. **Perbaikan & Peningkatan Kanban Board (`ServiceOrderController::kanban`, `services/kanban.tsx`, `kanban-board.tsx`, `kanban-card.tsx`)**:
+     - Menyertakan `pivot_id` pada `spare_parts` serta `refund_amount` & `financials` agar copot sparepart dari modal Kanban berjalan mulus.
+     - Menambahkan sinkronisasi `useEffect` pada `selectedService` di `KanbanBoard` sehingga modal otomatis menampilkan sparepart yang baru dipasang/dicopot.
+     - Menambahkan **Pencarian Cepat** & **Filter Teknisi** di header Kanban, badge teknisi, indikator aging (`Xh`), dan memperbaiki deteksi badge `Klaim Garansi`.
+- **Dampak**: Seluruh alur servis, papan teknisi, dan manajemen garansi kini akurat 100%, mendukung input mundur untuk servisan lama yang lupa dicatat, dan membantu tim memprioritaskan unit yang menginap lama di bengkel.
+
+---
+
+### [2026-12-04] - Audit & Penyempurnaan Menyeluruh Modul Stok & Inventaris (`/inventory/*`) + Integritas Stok Servis & POS
+- **Kategori**: Modul Inventaris & Gudang (Produk, Sparepart, Pengadaan), Integritas POS/Servis & RBAC
+- **Perubahan yang Dilakukan**:
+  1. **Perbaikan Bug Kritis Lintas Modul (POS, Servis & API Pencarian)**:
+     - **`ProductApiController::search()`**: Membungkus kondisi pencarian `name`/`brand`/`slug` dalam closure `where(fn ($q) => ...)` agar laptop berstatus `sold` atau `booked` tidak lagi bocor muncul di pencarian Kasir POS.
+     - **`SparePartApiController::search()`**: Menyertakan `sku` dan `purchase_price` (khusus Admin) sehingga form Pengadaan Barang otomatis mengisi Harga Beli dengan benar (sebelumnya selalu `0`).
+     - **`PosController::store()`**: Menambahkan `lockForUpdate()` & validasi stok sparepart (kecuali barang inden) serta verifikasi status laptop wajib `ready` sebelum checkout untuk mencegah *double-sell* dan stok minus di kasir retail.
+     - **RBAC Route (`routes/web.php`, `app-sidebar.tsx`)**: Semua staf dapat melihat Katalog & Sparepart, `administrator|pegawai` dapat tambah/edit serta menginput **Pengadaan Barang** (tercatat nama petugas penginputnya), sedangkan Hapus, Stock Opname, dan Nilai Aset/HPP katalog diproteksi khusus `administrator`.
+  2. **Data Sparepart & Stock Opname (`SparePartController.php`, `spareparts/list.tsx`, `sparepart-table.tsx`, `sparepart-opname-modal.tsx`, `sparepart-form.tsx`)**:
+     - Memperbaiki tampilan stok minus dari servis (`Minus (-X)` badge merah tegas, tidak lagi dilabeli `Habis (0)`), menambahkan filter `Menipis (1–5)` & `Stok Minus (< 0)`, serta deteksi bentrok SKU di Arsip Data.
+     - Menambahkan fitur **Penyesuaian Stok (*Stock Opname*)** (`PATCH /inventory/spareparts/{sparepart}/adjust-stock`) khusus Admin dengan 3 mode (`Atur Jadi`, `Tambah +`, `Kurangi -`), preview stok langsung, quick-reason tags, dan jejak audit log.
+     - Menambahkan **4 Kartu KPI** (*Total Jenis SKU*, *Stok Menipis*, *Habis & Minus*, *Nilai Aset Stok HPP* khusus Admin), jejak pemakaian (`X Servis`, `Y POS`), serta proteksi HPP pada backend & UI untuk non-admin.
+  3. **Katalog Produk Laptop (`ProductController.php`, `products/list.tsx`, `product-table.tsx`, `product-form.tsx`)**:
+     - Memperbaiki bug penghapusan file gambar saat *Soft Delete* (foto kini dipertahankan agar tetap utuh saat dipulihkan dari `/sampah`, dan baru dihapus pada *Force Delete*).
+     - Menambahkan pencarian berdasarkan spesifikasi (`processor`, `ram`, `storage`, `vga`), input `VGA / GPU`, **4 Kartu KPI**, kolom **Estimasi Margin** (khusus Admin), serta **Modal Preview Detail & Foto Unit**.
+  4. **Pengadaan Barang (`ProcurementController.php`, `procurement/list.tsx`, `procurement-table.tsx`, `procurement-form.tsx`)**:
+     - Menambahkan **3 Kartu KPI** (*Transaksi Pengadaan*, *Belanja Bulan Ini*, *Total Nominal Terfilter*), filter pencarian/metode bayar/rentang tanggal, badge metode bayar (`Tunai`/`Transfer`/`QRIS`), format input Rupiah bertitik, dan **Modal Detail Pengadaan** menggantikan `alert()` browser.
+- **Dampak**: Koneksi antara gudang, servis, kasir POS, dan arus kas kini sinkron, aman dari *double-sell* dan stok minus tak terdeteksi, serta menyediakan Stock Opname praktis bagi pemilik toko.
+
+---
+
+### [2026-12-04] - Penyempurnaan Modul Testimoni (`/testimonials`), Log Sistem (`/logs`) & Arsip Data (`/sampah`)
+- **Kategori**: Panel Admin, Moderasi Ulasan, Analitik AI Skripsi & Recycle Bin (`TSH-04`)
+- **Perubahan yang Dilakukan**:
+  1. **Manajemen Testimoni (`app/Http/Controllers/Admin/TestimonialController.php`, `resources/js/pages/admin/testimonials/index.tsx`)**:
+     - Mengubah `Testimonial::latest()->get()` menjadi paginasi standar (`10/25/50/100/Semua`) lengkap dengan komponen global `<Pagination />`.
+     - Menambahkan **4 Kartu KPI Moderasi** (*Total Ulasan*, *Menunggu Moderasi*, *Disetujui*, *Rating Rata-Rata*), filter pencarian, status (`pending`/`approved`/`rejected`), rating (`1–5`), tanggal ulasan bahasa Indonesia, dan opsi kembalikan ke antrean menunggu.
+  2. **Log Sistem & Analitik AI (`app/Http/Controllers/Settings/LogController.php`, `routes/web.php`, `logs/list.tsx`, `logs-table.tsx`, `types/settings.ts`)**:
+     - Menambahkan filter khusus **`resolver`** (`nlp_model`, `llm_model`, `human`, `system`, `pending`), **rentang tanggal (`date_from`–`date_to`)**, serta pencarian nomor HP ternormalisasi (`08`↔`62`). Klik irisan pie chart *"Resolusi Beban Kerja"* kini memfilter `resolver` secara presisi tanpa membajak kolom search.
+     - Menambahkan endpoint **`GET /logs/export`** (CSV UTF-8 BOM lengkap dengan Skor SVM, Token LLM Prompt/Completion, FSM State, dan No. Nota) untuk kebutuhan pengolahan data evaluasi skripsi.
+     - Memperbaiki dark mode (`text-foreground`), menaikkan font mikro `text-[11px]` menjadi `text-xs`, memformat nomor HP `+62`, menautkan nomor nota servis terkait, serta menambahkan **Modal Detail Log** untuk membaca pesan panjang secara utuh.
+  3. **Arsip Data / Tempat Sampah (`app/Http/Controllers/Admin/TrashController.php`, `sampah/list.tsx`, `sampah-filters.tsx`, `sampah-table.tsx`, `types/sampah.ts`)**:
+     - Menuntaskan **`TSH-04`**: menambahkan dukungan penuh *Soft Deletes*, *Restore* (dengan cek keunikan `slug`/`sku`/`email`/`phone`), dan *Force Delete* (termasuk pembersihan file foto produk) untuk **Produk Laptop** dan **Sparepart**.
+     - Menambahkan proteksi `try/catch (QueryException)` pada `forceDelete()` agar data yang masih terkait relasi Foreign Key (nota servis/transaksi) menampilkan toast informatif alih-alih crash HTTP `500`.
+     - Menambahkan **5 Kartu Ringkasan Arsip** yang dapat diklik untuk memfilter langsung per kategori, normalisasi pencarian HP, serta format waktu hapus bahasa Indonesia.
+- **Dampak**: Seluruh modul panel Administrator kini konsisten dengan standar UI/UX global, aman terhadap kesalahan relasi database, dan siap pakai untuk operasional harian maupun bahan evaluasi skripsi.
+
+---
+
+### [2026-12-04] - Perbaikan & Peningkatan Halaman Integrasi WhatsApp (`/config/wa`): Deteksi Offline, Uji Kirim Pesan & KPI Aktivitas WA
+- **Kategori**: Komunikasi, WhatsApp Gateway (Baileys) & Diagnostik Sistem
+- **Perubahan yang Dilakukan**:
+  1. **Backend Diagnostik & Uji Kirim (`app/Http/Controllers/Communication/ConfigWaController.php`, `routes/web.php`)**:
+     - Membedakan status **`serverOnline`** (*Online / Offline*) secara eksplisit dari **`isConnected`** agar admin langsung tahu saat Node.js Baileys mati atau `WA_GATEWAY_URL` belum diset.
+     - Menggunakan akses null-coalescing aman terhadap respons JSON Baileys, membersihkan suffix JID (`:xx@s.whatsapp.net`) & menormalisasi nomor HP.
+     - Menambahkan feedback `Inertia::flash('toast')` yang jelas pada aksi `logout()` (sukses / error HTTP / timeout).
+     - Menambahkan endpoint `POST /config/wa/test-message` (`sendTestMessage`) untuk menguji pengiriman pesan keluar melalui `WaGateway::sendMessage()` serta metrik harian `waMetrics` dari `ChatLog`.
+  2. **Frontend Adaptif & Informatif (`types/wa.ts`, `config-wa.tsx`, `wa-status-card.tsx`, `wa-qr-card.tsx`, `wa-test-card.tsx`)**:
+     - Mengubah polling menjadi **adaptif** (`4 detik` saat menunggu QR, `20 detik` saat sudah terhubung, dan `keepAlive: false` agar tidak membebani server saat tab di-background) + tombol Refresh dengan indikator spin dan flash toast listener.
+     - Memperjelas 3 kondisi visual di `WaStatusCard` & `WaQrCard`: **Terhubung**, **Menunggu Scan QR**, dan **Server Offline** (tidak lagi terjebak pesan *"Menyiapkan Barcode..."* saat server mati), disertai panel diagnostik (`Endpoint URL`, `Token Gateway`, `Cek Terakhir`).
+     - Menambahkan **4 Kartu KPI Aktivitas WA** (*Pesan Masuk Hari Ini*, *Pesan Keluar Hari Ini*, *Respon Otomatis Hari Ini*, *Total Riwayat Log*) serta kartu **Uji Kirim Pesan WhatsApp**.
+- **Dampak**: Admin dapat mendiagnosis masalah koneksi Baileys dalam hitungan detik, memverifikasi pengiriman pesan keluar langsung dari web, serta memantau volume lalu lintas pesan WA harian secara real-time tanpa membebani server dengan polling agresif.
+
+---
+
+### [2026-12-04] - Penyempurnaan Modul Manajemen Pegawai (`/pegawai`): Proteksi Akun Sendiri, Cabut Token Sanctum, KPI & Aktivitas Kerja
+- **Kategori**: Modul Staf & Hak Akses (RBAC), Keamanan Akun & Standarisasi UI/UX
+- **Perubahan yang Dilakukan**:
+  1. **Keamanan & Proteksi Backend (`app/Http/Controllers/Admin/PegawaiController.php`, `app/Models/User.php`)**:
+     - Memblokir Administrator menurunkan role akunnya sendiri (`update`) maupun me-reset password akun sendiri ke `'password'` (`resetPassword`).
+     - Memanggil `$pegawai->tokens()->delete()` saat akun dinonaktifkan, dihapus, atau di-reset password agar sesi mobile/Sanctum langsung terputus.
+     - Menormalisasi pencarian & penyimpanan `phone_number` (`08...` ↔ `628...`), membatasi validasi role ketat ke `['administrator', 'teknisi', 'pegawai']`, mendeteksi bentrok email/no HP dengan akun di Arsip Data (*Soft Deleted*), mengisi `email_verified_at = now()`, serta menambahkan opsi input `password` awal opsional saat registrasi.
+     - Menambahkan relasi `handledServiceOrders`, `createdServiceOrders`, dan `posTransactions` pada `User` untuk menghitung ringkasan kinerja staf tanpa N+1.
+  2. **Perbaikan TypeScript & Peningkatan UI (`pegawai.ts`, `list.tsx`, `pegawai-table.tsx`, `pegawai-form.tsx`, `pegawai-alert.tsx`)**:
+     - Memperbaiki error TypeScript (`PaginatedPegawai` tidak diekspor & prop `roles` di `PegawaiForm`) serta typo pada `PegawaiAlert`.
+     - Menambahkan **4 Kartu KPI** (**Total Staf**, **Akun Aktif**, **Tim Teknisi**, **Kasir & Admin**), kolom **Aktivitas Kerja** (*Servis Ditangani* / *Terima Servis* & *POS*), badge **`Anda`** pada baris akun login aktif (mengunci dropdown Role & menyembunyikan aksi berbahaya pada diri sendiri), format nomor `+62`, opsi password awal dengan toggle lihat sandi, serta pintasan **Chat WhatsApp** di dropdown `⋯`.
+- **Dampak**: Manajemen staf lebih aman dari risiko salah klik/terkunci sendiri, sesi akun nonaktif langsung dicabut di web maupun mobile, serta memberi visibilitas kontribusi kerja tiap staf bagi pemilik toko.
+
+---
+
+### [2026-12-04] - Penyempurnaan Menyeluruh Modul Pelanggan / CRM (`/customers`): RBAC, Pencarian HP Pintar, CRUD, Profil 360° & Export Excel
+- **Kategori**: Modul Pelanggan (CRM), RBAC & Standarisasi UI/UX
+- **Perubahan yang Dilakukan**:
+  1. **Perbaikan RBAC & Pencarian Nomor HP (`routes/web.php`, `app/Http/Controllers/CRM/CustomerController.php`)**:
+     - Memproteksi rute `/customers` (`index`, `store`, `show`, `update`, `export`) khusus `role:administrator|pegawai`, sementara `DELETE /customers/{customer}` tetap khusus `administrator` (dan tombol hapus di UI kini disembunyikan bagi non-admin agar tidak memicu error `403`).
+     - Memperbaiki pencarian nomor HP agar otomatis menormalisasi format `08...` / `8...` / `+62...` menjadi `62...`, serta mendukung pencarian alamat.
+  2. **CRUD Tambah & Edit Manual Pelanggan (`CRM-03`, `customer-form-modal.tsx`)**:
+     - Menambahkan form modal Tambah & Edit pelanggan (nama, no. WhatsApp terformat `+62`, alamat) lengkap dengan validasi keunikan nomor HP ternormalisasi dan proteksi bentrok nomor yang berada di Tempat Sampah (*Soft Deleted*).
+  3. **Modal Detail Profil Pelanggan 360° (`customer-detail-modal.tsx`, `GET /customers/{customer}`)**:
+     - Menampilkan ringkasan total transaksi (*Lifetime Value*), jumlah servis, belanja POS, dan jumlah perangkat, disertai 4 tab riwayat interaktif: **Riwayat Servis** (dengan tautan langsung ke detail nota), **Perangkat**, **Belanja POS**, dan **Trade-In**, serta tombol pintas **Chat WhatsApp**.
+  4. **KPI, Filter Segmen, Sorting, Export CSV & *Rule of 2 + More Options (`⋯`)*** (`list.tsx`, `customer-filters.tsx`, `customer-table.tsx`):
+     - Menambahkan 4 kartu KPI (**Total Pelanggan**, **Baru Bulan Ini**, **Pelanggan Loyal ≥2x Servis**, **Perangkat Terdaftar**), filter segmen, sorting dinamis, tombol **Export Excel (CSV UTF-8 BOM)**, format nomor HP rapi, badge `Loyal`, serta aksi tabel 2 tombol utama (**Detail** & **Edit**) + dropdown `⋯` (**Chat WA**, **Lihat Semua Servis**, dan **Hapus** khusus Admin).
+- **Dampak**: Modul Pelanggan kini berfungsi penuh sebagai CRM operasional yang aman sesuai role, bebas bug pencarian nomor HP lokal, dan memudahkan kasir maupun owner menelusuri seluruh histori pelanggan dalam 1 klik.
+
+---
+
 ### [2026-12-04] - Perbaikan Logika Biaya, Data Dinamis & Layout PDF Nota Servis Termal 80mm (`service_receipt.blade.php`)
 - **Kategori**: Layanan Servis, PDF Nota Termal 80mm & Integritas Informasi Pelanggan
 - **Masalah yang Diperbaiki**:

@@ -4,11 +4,13 @@ export interface PosProduct {
     id: number;
     slug: string;
     name: string;
+    brand?: string | null;
     selling_price: string;
     image_path: string | null;
     ram: string | null;
     storage: string | null;
-    type: 'product'; // Penanda bahwa ini Laptop
+    processor?: string | null;
+    type: 'product';
 }
 
 export interface PosSparepart {
@@ -17,18 +19,48 @@ export interface PosSparepart {
     name: string;
     selling_price: string;
     stock: number;
-    type: 'sparepart'; // Penanda bahwa ini Sparepart
+    is_always_indent?: boolean;
+    type: 'sparepart';
 }
 
-// Tipe data untuk item di dalam keranjang belanja
 export interface CartItem {
     id: number;
     type: 'product' | 'sparepart';
     name: string;
     price: number;
     quantity: number;
-    maxStock: number; // Untuk membatasi maksimal jumlah yang bisa dibeli
+    maxStock: number;
+}
+
+export interface PosReceiptItem {
+    name: string;
+    quantity: number;
+    price: number;
+    subtotal: number;
+}
+
+export interface PosInvoiceData {
+    id?: number;
+    invoice_number: string;
+    date?: string;
+    cashier_name?: string;
+    customer_name?: string;
+    payment_method?: 'cash' | 'transfer' | 'qris' | string;
+    total_amount: number;
+    discount: number;
+    final_amount: number;
+    paid_amount: number;
+    change: number;
+    items: PosReceiptItem[];
+}
+
+export interface PosStoreInfo {
+    name: string;
+    address: string;
+    phone: string;
 }
 
 export interface PosPageProps extends GlobalPageProps {
+    todayTransactions?: PosInvoiceData[];
+    storeInfo?: PosStoreInfo;
 }

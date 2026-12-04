@@ -1,5 +1,5 @@
 import { useForm } from '@inertiajs/react';
-import { AlertCircle, Loader2, Search, Laptop, Send } from 'lucide-react';
+import { AlertCircle, Calendar, Laptop, Loader2, Search, Send } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { formatNumberWithDots, getCleanNumber } from '@/utils/currency';
 import { formatIndonesianPhone } from '@/lib/utils';
@@ -35,6 +35,12 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
     const [displayDownPayment, setDisplayDownPayment] = useState('');
     const [isIndentCase, setIsIndentCase] = useState(false);
 
+    const getLocalDateTimeNow = () => {
+        const now = new Date();
+        const pad = (n: number) => String(n).padStart(2, '0');
+        return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    };
+
     const { data, setData, post, processing, errors, reset, clearErrors, transform } = useForm({
         phone: '',
         name: '',
@@ -45,8 +51,9 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
         model: '',
         complaint: '',
         equipments: [] as string[],
+        service_date: getLocalDateTimeNow(),
         is_technician_on_site: false,
-        is_unit_left_at_store: true, 
+        is_unit_left_at_store: true,
         estimated_cost: '',
         down_payment: '',
         payment_method: 'cash',
@@ -56,6 +63,7 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
     useEffect(() => {
         if (isOpen) {
             reset();
+            setData('service_date', getLocalDateTimeNow());
             setSelectedCustomer(null);
             setSuggestions([]);
             setDisplayEstimatedCost('');
@@ -296,6 +304,24 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
                             <div className="space-y-8">
                                 <div className="space-y-4">
                                     <h3 className="text-base font-semibold text-foreground border-b border-border pb-2">Detail Servis</h3>
+
+                                    <div className="space-y-2">
+                                        <Label htmlFor="service_date" className="flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-400">
+                                            <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                                            Tanggal &amp; Jam Masuk Servis
+                                        </Label>
+                                        <Input
+                                            id="service_date"
+                                            type="datetime-local"
+                                            className="bg-background font-mono text-sm border-slate-300 dark:border-slate-700"
+                                            value={data.service_date}
+                                            onChange={(e) => setData('service_date', e.target.value)}
+                                        />
+                                        <p className="text-xs text-muted-foreground">
+                                            Default hari ini. Ubah ke tanggal mundur jika mencatat servisan lama yang lupa diinput (No. Nota &amp; DP otomatis mengikuti).
+                                        </p>
+                                        {errors.service_date && <p className="text-xs font-medium text-destructive">{errors.service_date}</p>}
+                                    </div>
                                     
                                     <div className="space-y-2">
                                         <Label htmlFor="complaint" className={errors.complaint ? 'font-semibold text-destructive' : 'font-semibold text-slate-600 dark:text-slate-400'}>

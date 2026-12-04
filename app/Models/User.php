@@ -14,7 +14,7 @@ use Laravel\Sanctum\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['name', 'email', 'password', 'phone_number', 'is_active'])]
+#[Fillable(['name', 'email', 'password', 'phone_number', 'is_active', 'email_verified_at'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -32,7 +32,31 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'two_factor_confirmed_at' => 'datetime',
-            'is_active' => 'boolean'
+            'is_active' => 'boolean',
         ];
+    }
+
+    /**
+     * Servisan yang ditangani oleh user ini sebagai teknisi.
+     */
+    public function handledServiceOrders()
+    {
+        return $this->hasMany(ServiceOrder::class, 'technician_id');
+    }
+
+    /**
+     * Servisan yang didaftarkan/diterima oleh user ini sebagai kasir/frontdesk.
+     */
+    public function createdServiceOrders()
+    {
+        return $this->hasMany(ServiceOrder::class, 'created_by');
+    }
+
+    /**
+     * Transaksi kasir (POS) yang diproses oleh user ini.
+     */
+    public function posTransactions()
+    {
+        return $this->hasMany(PosTransaction::class, 'user_id');
     }
 }

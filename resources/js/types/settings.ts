@@ -1,5 +1,5 @@
-import type { PaginatedData, GlobalPageProps } from './global';
 import type { Customer } from './customer';
+import type { PaginatedData } from './global';
 
 export interface ChatLog {
     id: number;
@@ -17,6 +17,11 @@ export interface ChatLog {
     created_at: string;
     updated_at: string;
     customer?: Customer;
+    service_order?: {
+        id: number;
+        order_number: string;
+        status?: string;
+    } | null;
 }
 
 export interface LogsPageProps {
@@ -26,10 +31,13 @@ export interface LogsPageProps {
         intent?: string;
         status?: string;
         direction?: string;
+        resolver?: string;
+        date_from?: string;
+        date_to?: string;
         per_page?: string;
     };
-    intentStats: Array<{name: string, value: number}>;
-    sourceStats: Array<{name: string, value: number}>;
+    intentStats: Array<{ name: string; value: number }>;
+    sourceStats: Array<{ name: string; value: number }>;
     academicMetrics: {
         avgConfidence: number;
         savedTokens: number;

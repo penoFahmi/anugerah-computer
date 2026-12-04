@@ -34,6 +34,9 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', [LandingController::class, 'index'])->name('home');
 Route::get('/katalog', [LandingController::class, 'catalog'])->name('katalog');
+Route::post('/katalog/book', [LandingController::class, 'bookProduct'])
+    ->middleware('throttle:10,1')
+    ->name('public.booking.store');
 
 /*
 |--------------------------------------------------------------------------
@@ -75,13 +78,17 @@ Route::middleware(['auth', 'verified', 'is_active'])->group(function () {
     // Kanban Board
     Route::get('/kanban', [ServiceOrderController::class, 'kanban'])->name('kanban.index');
 
-    // Modul POS (Point of Sale) & Sales
-    Route::resource('sales/pos', PosController::class)
-        ->parameters(['pos' => 'posTransaction'])
-        ->only(['index', 'store']);
-    Route::get('sales/trade-in', [TradeInController::class, 'index'])->name('sales.trade-in.index');
-    Route::post('sales/trade-in', [TradeInController::class, 'store'])->name('sales.trade-in.store');
-    Route::get('sales/online', [OnlineBookingController::class, 'index'])->name('sales.online.index');
+    // Modul POS (Point of Sale) & Sales (Administrator & Pegawai/Kasir)
+    Route::middleware('role:administrator|pegawai')->group(function () {
+        Route::resource('sales/pos', PosController::class)
+            ->parameters(['pos' => 'posTransaction'])
+            ->only(['index', 'store']);
+        Route::get('sales/trade-in', [TradeInController::class, 'index'])->name('sales.trade-in.index');
+        Route::post('sales/trade-in', [TradeInController::class, 'store'])->name('sales.trade-in.store');
+        Route::post('sales/trade-in/{purchaseOrder}/promote', [TradeInController::class, 'promoteToCatalog'])->name('sales.trade-in.promote');
+        Route::get('sales/online', [OnlineBookingController::class, 'index'])->name('sales.online.index');
+        Route::patch('sales/online/{onlineBooking}/status', [OnlineBookingController::class, 'updateStatus'])->name('sales.online.status');
+    });
 
     // Modul Keuangan — Arus Kas Harian (Administrator & Pegawai/Kasir)
     Route::middleware('role:administrator|pegawai')->group(function () {
@@ -97,17 +104,27 @@ Route::middleware(['auth', 'verified', 'is_active'])->group(function () {
         ->only(['index', 'update']);
     Route::post('/garansi/{warranty}/claim', [WarrantyController::class, 'claim'])->name('garansi.claim');
 
-    // Modul Pelanggan
-    Route::get('/customers', [CustomerController::class, 'index'])->name('customers.index');
+    // Modul Pelanggan / CRM (Administrator & Pegawai)
+    Route::middleware('role:administrator|pegawai')->group(function () {
+        Route::get('/customers', [CustomerController::class, 'index'])->name('customers.index');
+        Route::post('/customers', [CustomerController::class, 'store'])->name('customers.store');
+        Route::get('/customers/export', [CustomerController::class, 'export'])->name('customers.export');
+        Route::get('/customers/{customer}', [CustomerController::class, 'show'])->name('customers.show');
+        Route::put('/customers/{customer}', [CustomerController::class, 'update'])->name('customers.update');
+    });
 
-    // Modul Sparepart / Inventory
-    Route::resource('inventory/spareparts', SparePartController::class)
-        ->parameters(['spareparts' => 'sparepart'])
-        ->only(['index', 'store', 'update', 'destroy']);
-    Route::resource('inventory/procurement', ProcurementController::class)->only(['index', 'store']);
-    Route::resource('inventory/products', ProductController::class)
-        ->parameters(['products' => 'product'])
-        ->only(['index', 'store', 'update', 'destroy']);
+    // Modul Sparepart & Katalog Produk (Semua staf dapat melihat)
+    Route::get('inventory/spareparts', [SparePartController::class, 'index'])->name('spareparts.index');
+    Route::get('inventory/products', [ProductController::class, 'index'])->name('products.index');
+
+    // Tambah & Edit Katalog Produk/Sparepart + Pengadaan Barang (Administrator & Pegawai/Kasir)
+    Route::middleware('role:administrator|pegawai')->group(function () {
+        Route::post('inventory/spareparts', [SparePartController::class, 'store'])->name('spareparts.store');
+        Route::put('inventory/spareparts/{sparepart}', [SparePartController::class, 'update'])->name('spareparts.update');
+        Route::post('inventory/products', [ProductController::class, 'store'])->name('products.store');
+        Route::put('inventory/products/{product}', [ProductController::class, 'update'])->name('products.update');
+        Route::resource('inventory/procurement', ProcurementController::class)->only(['index', 'store']);
+    });
 
     // Modul Notifikasi
     Route::post('/notifications/{id}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read');
@@ -133,8 +150,11 @@ Route::middleware(['auth', 'verified', 'is_active', 'role:administrator'])->grou
     Route::patch('pegawai/{pegawai}/toggle-status', [PegawaiController::class, 'toggleStatus'])->name('pegawai.toggle-status');
     Route::patch('/pegawai/{pegawai}/reset-password', [PegawaiController::class, 'resetPassword'])->name('pegawai.reset-password');
 
-    // Hak Akses Ekstra Administrator
+    // Hak Akses Ekstra Administrator (Hapus Pelanggan, Hapus & Opname Inventaris)
     Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
+    Route::delete('inventory/spareparts/{sparepart}', [SparePartController::class, 'destroy'])->name('spareparts.destroy');
+    Route::patch('inventory/spareparts/{sparepart}/adjust-stock', [SparePartController::class, 'adjustStock'])->name('spareparts.adjust-stock');
+    Route::delete('inventory/products/{product}', [ProductController::class, 'destroy'])->name('products.destroy');
 
     // Modul Keuangan Khusus Administrator (Edit/Hapus Transaksi Manual & Laporan Laba Rugi)
     Route::put('finance/cashflow/{transaction}', [CashflowController::class, 'update'])->name('finance.cashflow.update');
@@ -151,7 +171,9 @@ Route::middleware(['auth', 'verified', 'is_active', 'role:administrator'])->grou
     // Konfigurasi WhatsApp API & Logs
     Route::get('config/wa', [ConfigWaController::class, 'index'])->name('config.wa');
     Route::post('config/wa/logout', [ConfigWaController::class, 'logout'])->name('config.wa.logout');
+    Route::post('config/wa/test-message', [ConfigWaController::class, 'sendTestMessage'])->name('config.wa.test-message');
     Route::get('logs', [LogController::class, 'index'])->name('logs.index');
+    Route::get('logs/export', [LogController::class, 'export'])->name('logs.export');
 
     // Manajemen Testimoni
     Route::get('testimonials', [TestimonialController::class, 'index'])->name('admin.testimonials.index');

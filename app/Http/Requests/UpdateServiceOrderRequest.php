@@ -60,6 +60,7 @@ class UpdateServiceOrderRequest extends FormRequest
                 'complaint' => ['required', 'string'],
                 'equipments' => ['nullable', 'array'],
                 'is_unit_left_at_store' => ['nullable', 'boolean'],
+                'service_date' => ['nullable', 'date'],
             ]);
         }
 

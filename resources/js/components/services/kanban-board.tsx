@@ -66,6 +66,13 @@ export function KanbanBoard({ services, available_spare_parts }: KanbanBoardProp
 
     useEffect(() => {
         setBoardData(services);
+        // Sinkronisasi modal jika data servis di belakang diperbarui (misal pasang/copot sparepart)
+        if (selectedService) {
+            const updated = services.find((s) => s.id === selectedService.id);
+            if (updated) {
+                setSelectedService(updated);
+            }
+        }
     }, [services]);
 
     const onDragEnd = (result: DropResult) => {

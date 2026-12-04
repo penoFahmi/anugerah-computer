@@ -67,7 +67,7 @@ const mainNavItems: NavItem[] = [
         items: [
             { title: 'Katalog Produk', href: '/inventory/products', roles: ['administrator', 'teknisi', 'pegawai'] },
             { title: 'Data Sparepart', href: '/inventory/spareparts', roles: ['administrator', 'teknisi', 'pegawai'] },
-            { title: 'Pengadaan Barang', href: '/inventory/procurement', roles: ['administrator'] },
+            { title: 'Pengadaan Barang', href: '/inventory/procurement', roles: ['administrator', 'pegawai'] },
         ],
     },
     {

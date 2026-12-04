@@ -1,10 +1,13 @@
 import { Head, router } from '@inertiajs/react';
+import { PackageX, Search, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
-import { Search, SlidersHorizontal, PackageX } from 'lucide-react';
-import { Navbar } from '@/components/landing/navbar';
-import { Footer } from '@/components/landing/footer';
-import { ProductCard } from '@/components/landing/product-card';
+
 import { FloatingChatbot } from '@/components/chatbot/floating-chatbot';
+import { BookingModal } from '@/components/landing/booking-modal';
+import { Footer } from '@/components/landing/footer';
+import { Navbar } from '@/components/landing/navbar';
+import { ProductCard } from '@/components/landing/product-card';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
     Select,
@@ -13,11 +16,15 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { Button } from '@/components/ui/button';
+import { useFlashToast } from '@/hooks/use-flash-toast';
+import type { LandingProduct } from '@/types/landing';
 
 export default function CatalogPage({ products, brands, filters, store }: any) {
+    useFlashToast();
+
     const [searchQuery, setSearchQuery] = useState(filters?.q || '');
     const [selectedBrand, setSelectedBrand] = useState(filters?.brand || 'all');
+    const [bookingLaptop, setBookingLaptop] = useState<LandingProduct | null>(null);
     
     // Fungsi untuk memicu pencarian (mengubah URL tanpa reload halaman penuh)
     const applyFilters = (q: string, brand: string) => {
@@ -44,7 +51,7 @@ export default function CatalogPage({ products, brands, filters, store }: any) {
 
     return (
         <div className="dark relative min-h-screen bg-background font-sans text-foreground selection:bg-primary/30 selection:text-primary-foreground overflow-x-hidden pt-32 flex flex-col">
-            <Head title={`Katalog Laptops | ${store.store_name}`} />
+            <Head title={`Katalog Laptop | ${store?.store_name || 'Anugerah Computer'}`} />
 
             {/* Background elements sama seperti welcome.tsx */}
             <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
@@ -97,12 +104,26 @@ export default function CatalogPage({ products, brands, filters, store }: any) {
                         </div>
                         <h3 className="text-2xl font-bold text-white">Laptop Tidak Ditemukan</h3>
                         <p className="mt-3 text-muted-foreground max-w-sm">Maaf, kami tidak menemukan stok yang cocok dengan kriteria pencarian Anda.</p>
-                        <Button variant="outline" onClick={() => applyFilters('', 'all')} className="mt-6 rounded-full h-12 px-8 border-white/10 bg-white/5 hover:bg-white/10 hover:text-white">Reset Filter</Button>
+                        <Button
+                            variant="outline"
+                            onClick={() => {
+                                setSearchQuery('');
+                                setSelectedBrand('all');
+                                applyFilters('', 'all');
+                            }}
+                            className="mt-6 rounded-full h-12 px-8 border-white/10 bg-white/5 hover:bg-white/10 hover:text-white"
+                        >
+                            Reset Filter
+                        </Button>
                     </div>
                 ) : (
                     <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:gap-8">
-                        {products.data.map((laptop: any) => (
-                            <ProductCard key={laptop.id} laptop={laptop} />
+                        {products.data.map((laptop: LandingProduct) => (
+                            <ProductCard
+                                key={laptop.id}
+                                laptop={laptop}
+                                onBook={(selected) => setBookingLaptop(selected)}
+                            />
                         ))}
                     </div>
                 )}
@@ -134,6 +155,11 @@ export default function CatalogPage({ products, brands, filters, store }: any) {
 
             <Footer store={store} />
             <FloatingChatbot />
+            <BookingModal
+                laptop={bookingLaptop}
+                store={store}
+                onClose={() => setBookingLaptop(null)}
+            />
         </div>
     );
 }

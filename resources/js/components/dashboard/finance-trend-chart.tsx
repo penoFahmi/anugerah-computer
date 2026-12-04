@@ -132,8 +132,8 @@ export function FinanceTrendChart({
 
     return (
         <Card className="flex flex-col shadow-sm border-slate-200/80 dark:border-slate-800">
-            <CardHeader className="flex flex-col gap-4 pb-3 border-b border-border/60">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <CardHeader className="flex flex-col items-stretch gap-4 pb-3 border-b border-border/60">
+                <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
                             <BarChart3 className="w-5 h-5 text-primary" />
@@ -146,7 +146,7 @@ export function FinanceTrendChart({
                     </div>
 
                     {/* Preset Mode Grafik */}
-                    <div className="flex items-center gap-1 bg-muted/70 p-1 rounded-xl border border-border/70 self-start sm:self-auto">
+                    <div className="flex shrink-0 items-center gap-1 self-start rounded-xl border border-border/70 bg-muted/70 p-1 sm:ml-auto sm:self-auto">
                         {PRESETS.map((preset) => {
                             const isSelected = activePreset === preset.key;
                             return (

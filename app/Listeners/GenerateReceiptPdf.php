@@ -3,12 +3,12 @@
 namespace App\Listeners;
 
 use App\Events\ServiceOrderCreated;
+use App\Services\ServiceOrderService;
 use App\Services\WaGateway;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
-use Barryvdh\DomPDF\Facade\Pdf;
 
 class GenerateReceiptPdf implements ShouldQueue
 {
@@ -19,27 +19,39 @@ class GenerateReceiptPdf implements ShouldQueue
         $serviceOrder = $event->serviceOrder;
 
         try {
-            // 1. BUAT PDF (Menggunakan ukuran kertas struk kasir termal 80mm)
-            $pdf = Pdf::loadView('pdf.service_receipt', ['order' => $serviceOrder])
-                      ->setPaper([0, 0, 226.77, 600], 'portrait'); 
+            // 1. BUAT PDF TANDA TERIMA (Ukuran kertas struk kasir termal 80mm dengan tinggi dinamis & kop toko dinamis)
+            $pdf = ServiceOrderService::buildReceiptPdf($serviceOrder);
 
             $fileName = "nota-{$serviceOrder->order_number}.pdf";
-            $folderPath = "documents/receipts/";
+            $folderPath = 'documents/receipts/';
 
             // 2. SIMPAN PDF KE DISK 'PUBLIC'
-            Storage::disk('public')->put($folderPath . $fileName, $pdf->output());
+            Storage::disk('public')->put($folderPath.$fileName, $pdf->output());
             Log::info("Nota PDF untuk {$serviceOrder->order_number} berhasil dibuat di disk public.");
 
             // 3. KIRIM WA (JIKA DIIZINKAN)
             if ($event->sendWa) {
-                $publicPdfUrl = asset(Storage::url($folderPath . $fileName));
-                WaGateway::sendReceiptWithPdf($serviceOrder, $publicPdfUrl);
+                $baseUrl = rtrim($event->appBaseUrl ?: (string) config('app.url'), '/');
+                $relativeUrl = Storage::url($folderPath.$fileName);
+                $publicPdfUrl = str_starts_with($relativeUrl, 'http://') || str_starts_with($relativeUrl, 'https://')
+                    ? $relativeUrl
+                    : $baseUrl.'/'.ltrim($relativeUrl, '/');
+
+                $sent = WaGateway::sendReceiptWithPdf($serviceOrder, $publicPdfUrl);
+
+                if (! $sent) {
+                    Log::warning("Kirim dokumen PDF penerimaan gagal untuk {$serviceOrder->order_number} (URL: {$publicPdfUrl}). Mencoba fallback pesan teks WA.");
+                    WaGateway::sendReceiptTextFallback($serviceOrder);
+                }
             } else {
                 Log::info("Kirim WA untuk {$serviceOrder->order_number} di-skip karena instruksi Simpan Saja.");
             }
+        } catch (\Throwable $e) {
+            Log::error("Gagal membuat/mengirim nota PDF untuk {$serviceOrder->order_number}: ".$e->getMessage());
 
-        } catch (\Exception $e) {
-            Log::error("Gagal membuat/mengirim nota PDF untuk {$serviceOrder->order_number}: " . $e->getMessage());
+            if ($event->sendWa) {
+                WaGateway::sendReceiptTextFallback($serviceOrder);
+            }
         }
     }
 }

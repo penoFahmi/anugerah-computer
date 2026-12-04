@@ -202,7 +202,11 @@ class ServiceOrderService
         });
 
         $sendWa = array_key_exists('send_wa', $data) ? (bool) $data['send_wa'] : true;
-        ServiceOrderCreated::dispatch($serviceOrder, $sendWa);
+        $appBaseUrl = app()->runningInConsole()
+            ? rtrim((string) config('app.url'), '/')
+            : rtrim(request()->getSchemeAndHttpHost(), '/');
+
+        ServiceOrderCreated::dispatch($serviceOrder, $sendWa, $appBaseUrl);
         event(new ServiceOrderBroadcast($serviceOrder, 'created'));
 
         return $serviceOrder->fresh([
@@ -222,7 +226,9 @@ class ServiceOrderService
         $oldStatus = $serviceOrder->status->value;
         $newStatus = $validated['status'];
 
-        DB::transaction(function () use ($validated, $serviceOrder, $actor, $oldStatus, $newStatus) {
+        $postCommitAction = null;
+
+        DB::transaction(function () use ($validated, $serviceOrder, $actor, $oldStatus, $newStatus, &$postCommitAction) {
             $isFullUpdate = ! empty($validated['is_full_update']) && $actor->hasAnyRole(['administrator', 'pegawai']);
 
             // A. Update Penuh Data Master (Khusus Admin / Pegawai)
@@ -331,12 +337,10 @@ class ServiceOrderService
                 $actor->id
             );
 
-            event(new ServiceOrderBroadcast($serviceOrder, 'updated'));
-
             $sendWa = array_key_exists('send_wa', $validated) ? (bool) $validated['send_wa'] : true;
             $isWarrantyClaim = str_starts_with($serviceOrder->complaint ?? '', 'KLAIM GARANSI');
 
-            // D. Otomatisasi Garansi & Struk WA saat Handover Pertama Kali (TAKEN / RETURNED)
+            // D. Otomatisasi Garansi & Jadwalkan Struk/WA setelah transaksi DB commit
             if (! in_array($oldStatus, [ServiceStatus::TAKEN->value, ServiceStatus::RETURNED->value], true)
                 && in_array($newStatus, [ServiceStatus::TAKEN->value, ServiceStatus::RETURNED->value], true)
             ) {
@@ -354,7 +358,11 @@ class ServiceOrderService
                     );
                 }
 
-                SendFinalReceiptPdf::dispatch($serviceOrder, $waMessage, $sendWa);
+                $postCommitAction = [
+                    'type' => 'final_receipt',
+                    'message' => $waMessage,
+                    'send_wa' => $sendWa,
+                ];
             } elseif (
                 $isFullUpdate
                 && $newStatus === ServiceStatus::TAKEN->value
@@ -371,12 +379,34 @@ class ServiceOrderService
                 }
             } elseif ($sendWa && $newStatus !== $oldStatus) {
                 if ($newStatus === ServiceStatus::WAITING_APPROVAL->value) {
-                    SendWaNotification::dispatch($serviceOrder, 'offer');
+                    $postCommitAction = ['type' => 'wa_offer'];
                 } elseif ($newStatus === ServiceStatus::COMPLETED->value) {
-                    SendWaNotification::dispatch($serviceOrder, 'update');
+                    $postCommitAction = ['type' => 'wa_update'];
                 }
             }
         });
+
+        // Dispatch Broadcast & Queue Jobs SETELAH transaksi database commit agar worker selalu membaca data terbaru
+        event(new ServiceOrderBroadcast($serviceOrder, 'updated'));
+
+        if ($postCommitAction) {
+            $appBaseUrl = app()->runningInConsole()
+                ? rtrim((string) config('app.url'), '/')
+                : rtrim(request()->getSchemeAndHttpHost(), '/');
+
+            if ($postCommitAction['type'] === 'final_receipt') {
+                SendFinalReceiptPdf::dispatch(
+                    $serviceOrder,
+                    $postCommitAction['message'],
+                    $postCommitAction['send_wa'],
+                    $appBaseUrl
+                );
+            } elseif ($postCommitAction['type'] === 'wa_offer') {
+                SendWaNotification::dispatch($serviceOrder, 'offer');
+            } elseif ($postCommitAction['type'] === 'wa_update') {
+                SendWaNotification::dispatch($serviceOrder, 'update');
+            }
+        }
 
         return $serviceOrder->fresh([
             'customer' => fn ($q) => $q->withTrashed(),
@@ -762,6 +792,7 @@ class ServiceOrderService
         $height = max(560, min(1400, $height));
 
         return Pdf::loadView('pdf.service_receipt', [
+            'order' => $serviceOrder,
             'serviceOrder' => $serviceOrder,
             'store' => $store,
         ])->setPaper([0, 0, 226.77, $height], 'portrait');

@@ -99,6 +99,7 @@ class StoreSettingController extends Controller
 
         Cache::forget('store_name');
         Cache::forget('store_branding');
+        Cache::forget('ai_store_identity');
 
         Inertia::flash('toast', [
             'type' => 'success',

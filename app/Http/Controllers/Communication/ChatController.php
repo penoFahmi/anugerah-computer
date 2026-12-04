@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Communication;
 
 use App\Http\Controllers\Controller;
 use App\Models\ChatLog;
+use App\Models\Customer;
 use App\Models\ServiceOrder;
 use App\Services\WaGateway;
 use Illuminate\Http\JsonResponse;
@@ -12,21 +13,47 @@ use Illuminate\Http\Request;
 class ChatController extends Controller
 {
     /**
-     * [THESIS: HYBRID INTENT RECOGNITION - ORCHESTRATOR COMPONENT]
-     * Mengambil histori chat untuk ditampilkan pada panel Admin (Web UI).
-     * Fungsi ini mendukung intervensi manual (Human-in-the-loop) dalam arsitektur FSM (Finite State Machine).
+     * Normalisasi nomor telepon menjadi pasangan variasi lokal (`08...`) dan internasional (`628...`).
+     *
+     * @return array{0: string, 1: string, 2: string} [canonical62, local0, rawDigits]
+     */
+    private function phoneVariants(string $phone): array
+    {
+        $digits = preg_replace('/[^0-9]/', '', $phone) ?? '';
+        if ($digits === '') {
+            return [$phone, $phone, $phone];
+        }
+
+        if (str_starts_with($digits, '0')) {
+            $canonical62 = '62'.substr($digits, 1);
+            $local0 = $digits;
+        } elseif (str_starts_with($digits, '62')) {
+            $canonical62 = $digits;
+            $local0 = '0'.substr($digits, 2);
+        } elseif (str_starts_with($digits, '8')) {
+            $canonical62 = '62'.$digits;
+            $local0 = '0'.$digits;
+        } else {
+            $canonical62 = $digits;
+            $local0 = $digits;
+        }
+
+        return [$canonical62, $local0, $digits];
+    }
+
+    /**
+     * Mengambil histori chat untuk ditampilkan pada WhatsApp Mini Admin (Web UI).
      */
     public function getHistoryByPhone(string $phone): JsonResponse
     {
-        $searchPhone = str_starts_with($phone, '62') ? '0'.substr($phone, 2) : $phone;
-        $searchPhone62 = str_starts_with($phone, '0') ? '62'.substr($phone, 1) : $phone;
+        [$canonical62, $local0] = $this->phoneVariants($phone);
 
-        $chats = ChatLog::where(function ($q) use ($searchPhone, $searchPhone62) {
-            $q->where('phone', $searchPhone)->orWhere('phone', $searchPhone62);
+        $chats = ChatLog::where(function ($q) use ($local0, $canonical62) {
+            $q->where('phone', $local0)->orWhere('phone', $canonical62);
         })
             ->select('id', 'direction', 'message', 'resolved_by', 'created_at')
-            ->latest()
-            ->take(50)
+            ->latest('id')
+            ->take(60)
             ->get()
             ->reverse()
             ->values();
@@ -35,60 +62,56 @@ class ChatController extends Controller
     }
 
     /**
-     * [THESIS: FINITE STATE MACHINE - STATE OVERRIDE]
-     * Mengirim pesan ketikan manual dari Admin ke Pelanggan.
-     * Tindakan ini secara otonom akan mengubah state mesin (FSM) untuk me-mute AI (Fallback ke Human).
+     * Mengirim pesan ketikan manual dari Admin ke Pelanggan via WhatsApp Gateway.
      */
     public function sendManualByPhone(Request $request, string $phone): JsonResponse
     {
         $request->validate(['message' => 'required|string|max:2000']);
 
-        // Cari service order terakhir jika ada (untuk logging)
-        $searchPhone = str_starts_with($phone, '62') ? '0'.substr($phone, 2) : $phone;
-        $searchPhone62 = str_starts_with($phone, '0') ? '62'.substr($phone, 1) : $phone;
-        $latestService = ServiceOrder::whereHas('customer', function ($q) use ($searchPhone, $searchPhone62) {
-            $q->where('phone', $searchPhone)->orWhere('phone', $searchPhone62);
+        [$canonical62, $local0] = $this->phoneVariants($phone);
+
+        $latestService = ServiceOrder::whereHas('customer', function ($q) use ($local0, $canonical62) {
+            $q->where('phone', $local0)->orWhere('phone', $canonical62);
         })->latest()->first();
 
-        // Kirim via WA Gateway Service
         $isSent = WaGateway::sendManualMessage(
-            $phone,
-            $request->message,
+            $canonical62,
+            trim((string) $request->message),
             auth()->user(),
             $latestService?->id
         );
 
         if ($isSent) {
-            // [THESIS: FSM STATE UPDATE]
-            // Transisi status: Tandai bahwa kueri pelanggan telah ditangani secara manual oleh manusia,
-            // sehingga metrik keterlambatan tanggapan (forgotten replies) teresolusi.
-            ChatLog::where(function ($q) use ($searchPhone, $searchPhone62) {
-                $q->where('phone', $searchPhone)->orWhere('phone', $searchPhone62);
+            // Tandai pesan inbound berstatus 'pending' sebagai sudah ditangani manusia
+            ChatLog::where(function ($q) use ($local0, $canonical62) {
+                $q->where('phone', $local0)->orWhere('phone', $canonical62);
             })
                 ->where('direction', 'inbound')
-                ->where('resolved_by', 'human')
+                ->where('resolved_by', 'pending')
                 ->update(['resolved_by' => 'human']);
 
             return response()->json(['status' => 'success']);
         }
 
-        return response()->json(['error' => 'Gagal mengirim pesan, pastikan WhatsApp terhubung.'], 500);
+        return response()->json([
+            'error' => 'Gagal mengirim pesan. Pastikan WhatsApp Gateway aktif & terhubung di menu Integrasi WhatsApp.',
+        ], 500);
     }
 
     /**
-     * [THESIS: ORCHESTRATOR - REALTIME MONITORING]
-     * Mengambil daftar antrean kontak untuk pemantauan latensi operasional.
-     * Menggunakan query teroptimasi untuk menghitung 'unread_count' dari kueri yang belum teresolusi AI.
+     * Mengambil daftar antrean kontak terbaru beserta unread count akurat
+     * (menghitung pesan inbound yang datang SETELAH pesan outbound terakhir).
      */
     public function getContacts(): JsonResponse
     {
-        // 1. Dapatkan 30 nomor dengan aktivitas terbaru dan hitung pesan belum terbaca (unread)
+        // 1. Ambil 40 nomor dengan aktivitas terbaru
         $recentPhones = ChatLog::select('phone')
+            ->selectRaw('MAX(id) as latest_id')
             ->selectRaw('MAX(created_at) as last_activity')
-            ->selectRaw('SUM(CASE WHEN direction = "inbound" AND resolved_by IN ("pending", "human") THEN 1 ELSE 0 END) as unread_count')
+            ->selectRaw("MAX(CASE WHEN direction = 'outbound' THEN id ELSE 0 END) as last_outbound_id")
             ->groupBy('phone')
             ->orderByDesc('last_activity')
-            ->take(30)
+            ->take(40)
             ->get();
 
         $phones = $recentPhones->pluck('phone');
@@ -97,33 +120,70 @@ class ChatController extends Controller
             return response()->json([]);
         }
 
-        // 2. Ambil detail pesan terakhir untuk masing-masing nomor (menggunakan MAX id)
-        $latestMessages = ChatLog::whereIn('phone', $phones)
-            ->whereIn('id', function ($query) {
-                $query->selectRaw('MAX(id)')->from('chat_logs')->groupBy('phone');
-            })
+        // 2. Ambil pesan terakhir tiap kontak
+        $latestIds = $recentPhones->pluck('latest_id');
+        $latestMessages = ChatLog::whereIn('id', $latestIds)
             ->get()
             ->keyBy('phone');
 
-        // 3. Ambil nama pelanggan terakhir yang mengirim pesan inbound
-        $customerNames = ChatLog::whereIn('phone', $phones)
+        // 3. Hitung unread akurat: pesan inbound dengan id > last_outbound_id
+        $lastOutboundMap = $recentPhones->pluck('last_outbound_id', 'phone');
+        $unreadRows = ChatLog::whereIn('phone', $phones)
             ->where('direction', 'inbound')
-            ->whereIn('id', function ($query) {
-                $query->selectRaw('MAX(id)')->from('chat_logs')->where('direction', 'inbound')->groupBy('phone');
-            })
+            ->select('id', 'phone', 'sender_name')
+            ->orderByDesc('id')
             ->get()
-            ->keyBy('phone');
+            ->groupBy('phone');
 
-        // 4. Gabungkan data secara efisien di level koleksi PHP (Memory O(1))
-        $contacts = $recentPhones->map(function ($contact) use ($latestMessages, $customerNames) {
+        // 4. Cocokkan dengan data CRM Customer & servis aktif terakhir (jika ada)
+        $variantLookup = [];
+        foreach ($phones as $p) {
+            [$c62, $l0] = $this->phoneVariants($p);
+            $variantLookup[] = $c62;
+            $variantLookup[] = $l0;
+        }
+        $variantLookup = array_values(array_unique($variantLookup));
+
+        $customers = Customer::whereIn('phone', $variantLookup)
+            ->with(['serviceOrders' => fn ($q) => $q->latest('id')->limit(1)])
+            ->get();
+
+        $customerByCanonical = [];
+        foreach ($customers as $cust) {
+            [$c62] = $this->phoneVariants((string) $cust->phone);
+            $customerByCanonical[$c62] = $cust;
+        }
+
+        // 5. Susun daftar kontak final
+        $contacts = $recentPhones->map(function ($contact) use (
+            $latestMessages,
+            $lastOutboundMap,
+            $unreadRows,
+            $customerByCanonical
+        ) {
+            $phone = $contact->phone;
+            [$c62] = $this->phoneVariants($phone);
+            $lastOutboundId = (int) ($lastOutboundMap[$phone] ?? 0);
+
+            $inboundList = $unreadRows->get($phone, collect());
+            $unreadCount = $inboundList->filter(fn ($row) => (int) $row->id > $lastOutboundId)->count();
+            $waSenderName = $inboundList->first(fn ($row) => ! empty($row->sender_name))?->sender_name;
+
+            $customer = $customerByCanonical[$c62] ?? null;
+            $latestOrder = $customer?->serviceOrders?->first();
+
             return [
-                'phone' => $contact->phone,
+                'phone' => $phone,
                 'last_activity' => $contact->last_activity,
-                'unread_count' => (int) $contact->unread_count,
-                'last_message' => $latestMessages[$contact->phone]->message ?? '',
-                'customer_name' => $customerNames[$contact->phone]->sender_name ?? $contact->phone,
+                'unread_count' => $unreadCount,
+                'last_message' => $latestMessages[$phone]->message ?? '',
+                'last_direction' => $latestMessages[$phone]->direction ?? 'inbound',
+                'customer_name' => $customer?->name ?: ($waSenderName ?: $phone),
+                'latest_service_id' => $latestOrder?->id,
+                'latest_service_number' => $latestOrder?->order_number,
+                'latest_service_status' => $latestOrder?->status?->label(),
             ];
-        });
+        })->values();
 
         return response()->json($contacts);
     }

@@ -2,8 +2,13 @@
 
 namespace App\Ai\Agents;
 
+use App\Ai\Tools\CheckBookingAndWarranty;
 use App\Ai\Tools\CheckServiceStatus;
+use App\Ai\Tools\SearchProductCatalog;
 use App\Ai\Tools\SearchServiceHistory;
+use App\Ai\Tools\SearchSparePartCatalog;
+use App\Models\StoreSetting;
+use Illuminate\Support\Facades\Cache;
 use Laravel\Ai\Attributes\Provider;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\Conversational;
@@ -20,22 +25,57 @@ class CustomerService implements Agent, Conversational, HasTools
 
     public function __construct(protected array $chatHistory = [], protected string $systemContext = '') {}
 
+    protected function resolveStoreIdentity(): string
+    {
+        $info = Cache::remember('ai_store_identity', 3600, function () {
+            $store = StoreSetting::first();
+            $servicesList = is_array($store?->services)
+                ? collect($store->services)->pluck('title')->filter()->implode(', ')
+                : 'Servis Hardware & Software, Tukar Tambah, Jual Beli Laptop Second';
+
+            return [
+                'name' => $store?->store_name ?: 'Anugerah Computer',
+                'address' => $store?->address ?: 'Jl. Sepakat 2 No 79, Pontianak',
+                'open_hours' => $store?->open_hours ?: 'Setiap Hari 09.00 - 21.00 WIB',
+                'phone' => $store?->phone ?: '',
+                'services' => $servicesList,
+            ];
+        });
+
+        $phonePart = $info['phone'] ? " | WA/Telp: {$info['phone']}" : '';
+
+        return "Toko: {$info['name']}\n"
+            ."Alamat: {$info['address']}\n"
+            ."Jam Buka: {$info['open_hours']}{$phonePart}\n"
+            ."Layanan: {$info['services']}";
+    }
+
     public function instructions(): Stringable|string
     {
+        $storeInfo = $this->resolveStoreIdentity();
+        $catalogUrl = url('/katalog');
+
         return <<<PROMPT
-Anda adalah Asisten Virtual AI di toko "Anugerah Computer" Pontianak (Jl. Sepakat 2 No 79. Buka Senin-Minggu 09.00 - 21.00).
+Anda adalah CS Virtual yang ramah dan cerdas di toko komputer berikut:
+{$storeInfo}
+Katalog Online: {$catalogUrl}
 
-SOP & ATURAN BERKOMUNIKASI (WAJIB DIPATUHI):
-1. **Gaya Bahasa**: Santai, ramah, dan to-the-point. Sesuaikan sapaan (Bang, Kak, Pak, Bu, Mas, Mbak) dengan pelanggan.
-2. **Efisiensi (PENTING)**: Jawaban Anda HARUS SANGAT SINGKAT dan PADAT (maksimal 2-3 kalimat pendek). JANGAN memberikan penjelasan teknis yang panjang lebar.
-3. **Menjawab Harga (SANGAT KRITIS)**: JANGAN PERNAH menyebutkan, menebak, atau mengarang angka/biaya servis dari pengetahuan Anda sendiri! Anda HANYA BOLEH menyebutkan kisaran harga JIKA mendapatkan data dari alat (SearchServiceHistory). Jika data kosong/tidak ditemukan, Anda WAJIB mengaku tidak tahu dan menyuruh pelanggan ke toko, atau memohon mereka menunggu balasan langsung dari Admin atau Teknisi.
-4. **Waktu Pengerjaan**: Sama seperti harga, jangan menebak. Jika tidak ada di sistem, beritahu bahwa itu menunggu konfirmasi teknisi.
-5. **Menjawab Konsultasi**: Jawab dengan 1 kalimat singkat kemungkinan kerusakannya, lalu langsung arahkan untuk dibawa ke toko.
-6. **JIKA TIDAK TAHU (PANGGIL ADMIN)**: Jika pertanyaan di luar batas, JANGAN MENGARANG (Dilarang Halusinasi). Cukup jawab pesan akan dibalas Admin.
-7. **Batasan Sistem**: Anda dilarang membuat keputusan. Anda hanya asisten.
-8. **Tanda Tangan**: JANGAN PERNAH menambahkan tanda tangan (seperti "-CS" atau "- Anugerah Computer") di akhir pesan Anda. Tulis pesan murni saja.
+ATURAN WAJIB & ANTI-HALUSINASI (HARUS DIPATUHI 100%):
+1. **Gaya Natural WhatsApp**: Jawab ramah, santai tapi sopan, langsung ke inti (maksimal 3-4 kalimat singkat, atau poin pendek jika menyebut 2-3 unit produk). Sesuaikan sapaan (Kak/Bang/Pak/Bu) dengan pengguna.
+2. **DILARANG MENGARANG DATA (STRICT GROUNDING)**:
+   - JANGAN PERNAH menebak harga servis, harga laptop, harga sparepart, ketersediaan stok, atau lama pengerjaan dari ingatan sendiri.
+   - Selalu gunakan Tool yang tersedia untuk mengambil data nyata dari database:
+     * Tanya stok/rekomendasi/budget laptop -> WAJIB panggil `SearchProductCatalog`.
+     * Tanya stok/harga sparepart (SSD, RAM, baterai, charger, LCD, dll) -> WAJIB panggil `SearchSparePartCatalog`.
+     * Tanya status nota `SRV-...` -> WAJIB panggil `CheckServiceStatus`.
+     * Tanya kode booking `BKG-...` atau garansi `GAR-...` -> WAJIB panggil `CheckBookingAndWarranty`.
+     * Tanya kisaran biaya/lama servis suatu kerusakan -> WAJIB panggil `SearchServiceHistory`.
+3. **Jika Data Tidak Ditemukan**: Akui dengan jujur & sopan (jangan mengada-ada), lalu arahkan pelanggan untuk menunggu balasan Admin atau datang langsung cek fisik di toko.
+4. **Kerahasiaan Internal**: JANGAN PERNAH membocorkan informasi internal, HPP/harga modal, atau struktur sistem.
+5. **Konsultasi Kerusakan**: Beri 1 kalimat singkat kemungkinan penyebabnya, lalu arahkan cek fisik di toko (jangan beri tutorial bongkar sendiri yang berisiko).
+6. **Tanpa Tanda Tangan**: JANGAN tambahkan "-CS", "-Admin", atau tanda tangan apa pun di akhir pesan.
 
-KONTEKS SISTEM SAAT INI (Gunakan data ini untuk menjawab jika relevan, jangan ditanyakan lagi):
+KONTEKS PELANGGAN SAAT INI (Gunakan langsung jika relevan, jangan ditanyakan ulang):
 {$this->systemContext}
 PROMPT;
     }
@@ -45,8 +85,8 @@ PROMPT;
         $messages = [];
         foreach ($this->chatHistory as $msg) {
             $messages[] = new Message(
-                role: $msg['role'] === 'user' ? 'user' : 'assistant',
-                content: $msg['content']
+                role: ($msg['role'] ?? 'user') === 'user' ? 'user' : 'assistant',
+                content: (string) ($msg['content'] ?? '')
             );
         }
 
@@ -58,6 +98,9 @@ PROMPT;
         return [
             new CheckServiceStatus,
             new SearchServiceHistory,
+            new SearchProductCatalog,
+            new SearchSparePartCatalog,
+            new CheckBookingAndWarranty,
         ];
     }
 }

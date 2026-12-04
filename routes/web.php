@@ -63,6 +63,12 @@ Route::middleware(['auth', 'verified', 'is_active'])->group(function () {
 
     // AI Copilot Endpoints
     Route::get('/api/ai/business-insight', [AiCopilotController::class, 'businessInsight'])->name('api.ai.business-insight');
+    Route::post('/api/ai/admin-chat', [AiCopilotController::class, 'chat'])
+        ->middleware('throttle:25,1')
+        ->name('api.ai.admin-chat');
+    Route::post('/api/ai/draft-wa-reply', [AiCopilotController::class, 'draftWaReply'])
+        ->middleware('throttle:25,1')
+        ->name('api.ai.draft-wa-reply');
     Route::post('/services/{serviceOrder}/spareparts', [ServiceOrderController::class, 'attachSparepart'])
         ->name('services.spareparts.attach');
     Route::delete('/services/{serviceOrder}/spareparts/{pivotId}', [ServiceOrderController::class, 'detachSparepart'])

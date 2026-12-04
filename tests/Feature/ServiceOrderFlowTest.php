@@ -5,6 +5,9 @@ use App\Enums\TransactionCategory;
 use App\Enums\TransactionType;
 use App\Enums\WarrantyStatus;
 use App\Events\ServiceOrderCreated;
+use App\Jobs\SendFinalReceiptPdf;
+use App\Jobs\SendWaNotification;
+use App\Listeners\GenerateReceiptPdf;
 use App\Models\ServiceOrder;
 use App\Models\SparePart;
 use App\Models\Transaction;
@@ -12,7 +15,9 @@ use App\Models\User;
 use App\Models\Warranty;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Role;
 
 uses(RefreshDatabase::class);
@@ -318,5 +323,84 @@ test('pembatalan servis memblokir RETURNED jika sparepart masih terpasang dan me
     expect($order->fresh()->status)->toBe(ServiceStatus::RETURNED)
         ->and($refundTx)->not->toBeNull()
         ->and((float) $refundTx->amount)->toBe(150000.0);
+});
+
+test('alur kirim WA dan non-WA pada registrasi servis, penawaran, selesai, dan serah terima berjalan akurat + fallback teks jika PDF gagal', function () {
+    Storage::fake('public');
+    $pegawai = makeStaff('pegawai');
+
+    // 1. Registrasi dengan send_wa = true -> Event ServiceOrderCreated membawa sendWa = true & appBaseUrl
+    $this->actingAs($pegawai)->post('/services', [
+        'phone' => '081233445566',
+        'name' => 'Dewi Lestari',
+        'device_type' => 'Laptop',
+        'brand' => 'Lenovo',
+        'model' => 'Yoga 7',
+        'complaint' => 'Layar berkedip',
+        'send_wa' => true,
+    ])->assertRedirect();
+
+    Event::assertDispatched(ServiceOrderCreated::class, function (ServiceOrderCreated $event) {
+        return $event->sendWa === true && ! empty($event->appBaseUrl);
+    });
+
+    $order = ServiceOrder::firstOrFail();
+
+    // 2. Uji listener GenerateReceiptPdf dengan sendWa = true (sukses kirim PDF dokumen)
+    Http::fake([
+        '*/send-document' => Http::response(['status' => true, 'messageId' => 'MSG-DOC-1'], 200),
+    ]);
+
+    (new GenerateReceiptPdf)->handle(new ServiceOrderCreated($order, true, 'http://127.0.0.1:8000'));
+
+    Storage::disk('public')->assertExists("documents/receipts/nota-{$order->order_number}.pdf");
+    Http::assertSent(fn ($req) => str_ends_with($req->url(), '/send-document')
+        && str_starts_with((string) $req['document'], 'http://127.0.0.1:8000/')
+        && str_contains((string) $req['caption'], $order->order_number));
+
+    // 3. Uji fallback teks otomatis jika endpoint /send-document Baileys gagal (HTTP 500)
+    Http::fake([
+        '*/send-document' => Http::response(['error' => 'fetch failed'], 500),
+        '*/send-message' => Http::response(['status' => true, 'messageId' => 'MSG-TXT-1'], 200),
+    ]);
+
+    (new GenerateReceiptPdf)->handle(new ServiceOrderCreated($order, true, 'http://127.0.0.1:8000'));
+
+    Http::assertSent(fn ($req) => str_ends_with($req->url(), '/send-message')
+        && str_contains((string) $req['message'], $order->order_number));
+
+    // 4. Uji listener GenerateReceiptPdf dengan sendWa = false -> PDF tetap tersimpan, TIDAK mengirim HTTP ke WA
+    Http::fake();
+    (new GenerateReceiptPdf)->handle(new ServiceOrderCreated($order, false, 'http://127.0.0.1:8000'));
+    Http::assertNothingSent();
+
+    // 5. Transisi ke waiting_approval dengan send_wa = true -> dispatch SendWaNotification('offer')
+    $this->actingAs($pegawai)->put("/services/{$order->id}", [
+        'status' => ServiceStatus::WAITING_APPROVAL->value,
+        'estimated_cost' => 450000,
+        'send_wa' => true,
+    ])->assertRedirect();
+
+    Queue::assertPushed(SendWaNotification::class, fn ($job) => $job->type === 'offer');
+
+    // 6. Transisi ke completed dengan send_wa = false -> TIDAK dispatch SendWaNotification('update')
+    $this->actingAs($pegawai)->put("/services/{$order->id}", [
+        'status' => ServiceStatus::COMPLETED->value,
+        'final_cost' => 450000,
+        'send_wa' => false,
+    ])->assertRedirect();
+
+    Queue::assertNotPushed(SendWaNotification::class, fn ($job) => $job->type === 'update');
+
+    // 7. Transisi ke taken dengan send_wa = true -> dispatch SendFinalReceiptPdf dengan sendWa = true
+    $this->actingAs($pegawai)->put("/services/{$order->id}", [
+        'status' => ServiceStatus::TAKEN->value,
+        'final_cost' => 450000,
+        'warranty_days' => 30,
+        'payment_method' => 'cash',
+        'send_wa' => true,
+    ])->assertRedirect();
+
+    Queue::assertPushed(SendFinalReceiptPdf::class, fn ($job) => $job->sendWa === true && ! empty($job->appBaseUrl));
 });
 

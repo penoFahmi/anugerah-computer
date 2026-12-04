@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     @php
+        $order = $order ?? $serviceOrder;
         $order->loadMissing([
             'customer' => fn ($q) => $q->withTrashed(),
             'device' => fn ($q) => $q->withTrashed(),

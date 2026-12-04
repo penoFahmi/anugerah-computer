@@ -10,10 +10,13 @@ export function AiBusinessInsightWidget() {
     const [insight, setInsight] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
 
-    const fetchInsight = useCallback(async () => {
+    const fetchInsight = useCallback(async (forceRefresh = false) => {
         setLoading(true);
         try {
-            const res = await axios.get('/api/ai/business-insight');
+            const url = forceRefresh
+                ? '/api/ai/business-insight?refresh=1'
+                : '/api/ai/business-insight';
+            const res = await axios.get(url);
             setInsight(res.data.insight);
         } catch (error) {
             console.error('Failed to fetch AI insight', error);
@@ -55,7 +58,7 @@ export function AiBusinessInsightWidget() {
                     variant="ghost"
                     size="icon"
                     disabled={loading}
-                    onClick={() => void fetchInsight()}
+                    onClick={() => void fetchInsight(true)}
                     title="Muat ulang insight AI"
                     className="h-8 w-8 text-muted-foreground hover:text-foreground"
                 >

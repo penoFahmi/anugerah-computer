@@ -24,6 +24,13 @@ class IntentHandler
         $needsHumanHandoff = false;
         $handoffReason = '';
 
+        // 0. Jika pipeline NLP & Fallback LLM sama-sama gagal, langsung eskalasi ke Manusia
+        if ($intent === 'needs_manual_override') {
+            $this->triggerHumanHandoff($chatLog, $rawPhone, $serviceOrder, 'Pipeline NLP & Fallback LLM gagal menganalisis intent.');
+
+            return;
+        }
+
         // 1. CEK INTENT SETUJU / BATAL
         if (in_array($intent, ['setuju', 'batal'])) {
             if ($serviceOrder) {
@@ -177,12 +184,27 @@ class IntentHandler
                 $unitLocationContext = '- Unit laptop pelanggan SAAT INI DIBAWA PULANG oleh pelanggan. Jika mereka setuju servis, minta mereka membawa unit kembali ke toko.';
             }
 
+            $dp = (float) ($serviceOrder->down_payment ?? 0);
+            $final = $serviceOrder->final_cost !== null ? (float) $serviceOrder->final_cost : null;
+            $estimated = (float) ($serviceOrder->estimated_cost ?? 0);
+            $activeCost = ($final !== null && $final > 0) ? $final : $estimated;
+            $remaining = $serviceOrder->status->value === 'taken' ? 0 : max(0, $activeCost - $dp);
+            $costSummary = $serviceOrder->status->value === 'taken'
+                ? 'Rp '.number_format($activeCost, 0, ',', '.').' (SUDAH LUNAS)'
+                : ($activeCost > 0
+                    ? 'Total Rp '.number_format($activeCost, 0, ',', '.').' | DP Rp '.number_format($dp, 0, ',', '.').' | Sisa Rp '.number_format($remaining, 0, ',', '.')
+                    : 'Menunggu hasil cek teknisi');
+            $techNotesLine = $serviceOrder->technician_notes
+                ? "- Catatan Teknisi: {$serviceOrder->technician_notes}\n"
+                : '';
+
             $systemContext =
                 "- Pelanggan ini menggunakan nomor HP yang terdaftar.\n".
                 "- Nota: {$serviceOrder->order_number}\n".
                 "- Unit: {$serviceOrder->device->brand} {$serviceOrder->device->model}\n".
                 "- Status: {$serviceOrder->status->label()}\n".
-                '- Biaya: Rp '.number_format((float) $serviceOrder->estimated_cost, 0, ',', '.')."\n".
+                "- Biaya: {$costSummary}\n".
+                $techNotesLine.
                 "- Garansi: {$warrantyStatus}\n".
                 "{$unitLocationContext}\n".
                 "- Intent NLP: {$intent}";

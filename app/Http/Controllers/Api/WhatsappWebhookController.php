@@ -29,6 +29,11 @@ class WhatsappWebhookController extends Controller
             $originalMessage = trim($request->message);
             $isFromMe = $request->boolean('isFromMe');
             $waMessageId = $request->id; // [FIX] Tangkap ID asli
+
+            // Cegah error Duplicate Entry jika pesan outbound/inbound dengan wa_message_id yang sama dipantulkan ulang oleh Baileys
+            if ($waMessageId && ChatLog::where('wa_message_id', $waMessageId)->exists()) {
+                return response()->json(['status' => 'ignored_duplicate'], 200);
+            }
             
             // ==========================================
             // [THESIS: ECHO CANCELLATION MECHANISM]
@@ -52,7 +57,11 @@ class WhatsappWebhookController extends Controller
 
             $serviceOrder = ServiceOrder::whereHas('customer', function ($query) use ($rawPhone, $searchPhone) {
                 $query->where('phone', $rawPhone)->orWhere('phone', $searchPhone);
-            })->whereNotIn('status', ['completed', 'cancelled', 'returned'])->latest()->first();
+            })
+                ->whereNotIn('status', ['completed', 'taken', 'cancelled', 'returned'])
+                ->orderByRaw("CASE WHEN status = 'waiting_approval' THEN 0 ELSE 1 END")
+                ->latest()
+                ->first();
 
             $chatLog = ChatLog::create([
                 'service_order_id' => $serviceOrder?->id, 

@@ -1,6 +1,7 @@
 import { usePage } from '@inertiajs/react';
 import { Moon, Sun, User } from 'lucide-react';
 
+import { AdminAiCopilotDrawer } from '@/components/dashboard/admin-ai-copilot-drawer';
 import { UserMenuContent } from '@/components/dashboard/user-menu-content';
 import { NotificationPopover } from '@/components/notifications/notification-popover';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -26,6 +27,8 @@ export function HeaderActions() {
 
     return (
         <div className="flex items-center gap-2">
+            <AdminAiCopilotDrawer />
+
             <Button
                 variant="ghost"
                 size="icon"

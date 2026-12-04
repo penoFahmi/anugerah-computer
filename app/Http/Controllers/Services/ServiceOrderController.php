@@ -292,7 +292,9 @@ class ServiceOrderController extends Controller
 
             Inertia::flash('toast', [
                 'type' => 'success',
-                'message' => 'Servisan baru berhasil didaftarkan. Nota akan segera dikirim.',
+                'message' => $data['send_wa']
+                    ? 'Servisan baru berhasil didaftarkan. Pesan & nota PDF sedang dikirim ke WhatsApp pelanggan.'
+                    : 'Servisan baru berhasil didaftarkan (tanpa kirim WhatsApp).',
             ]);
 
             return redirect()->route('services.index');

@@ -20,7 +20,8 @@ class SendFinalReceiptPdf implements ShouldQueue
     public function __construct(
         public ServiceOrder $serviceOrder,
         public string $waMessage,
-        public bool $sendWa = true
+        public bool $sendWa = true,
+        public ?string $appBaseUrl = null,
     ) {}
 
     public function handle(): void
@@ -30,30 +31,61 @@ class SendFinalReceiptPdf implements ShouldQueue
             $pdf = ServiceOrderService::buildReceiptPdf($this->serviceOrder);
 
             $fileName = "NotaLunas-{$this->serviceOrder->order_number}.pdf";
-            $folderPath = "documents/receipts/";
+            $folderPath = 'documents/receipts/';
 
             // 2. SIMPAN PDF SECARA TEGAS KE DISK 'PUBLIC'
-            Storage::disk('public')->put($folderPath . $fileName, $pdf->output());
+            Storage::disk('public')->put($folderPath.$fileName, $pdf->output());
             Log::info("Nota Lunas PDF untuk {$this->serviceOrder->order_number} berhasil dibuat di disk public.");
 
             // 3. KIRIM WA (JIKA DIIZINKAN)
             if ($this->sendWa) {
-                $publicPdfUrl = asset(Storage::url($folderPath . $fileName));
-                
-                WaGateway::sendDocument(
-                    $this->serviceOrder->customer->phone,
+                $baseUrl = rtrim($this->appBaseUrl ?: (string) config('app.url'), '/');
+                $relativeUrl = Storage::url($folderPath.$fileName);
+                $publicPdfUrl = str_starts_with($relativeUrl, 'http://') || str_starts_with($relativeUrl, 'https://')
+                    ? $relativeUrl
+                    : $baseUrl.'/'.ltrim($relativeUrl, '/');
+
+                $phone = $this->serviceOrder->customer?->phone;
+                if (! $phone) {
+                    Log::warning("Nomor WA pelanggan kosong untuk {$this->serviceOrder->order_number}; pengiriman WA dibatalkan.");
+
+                    return;
+                }
+
+                $sent = WaGateway::sendDocument(
+                    $phone,
                     $this->waMessage,
                     $publicPdfUrl,
                     $fileName,
                     $this->serviceOrder->id,
                     'send_warranty'
                 );
+
+                if (! $sent) {
+                    Log::warning("Kirim dokumen Nota Lunas PDF gagal untuk {$this->serviceOrder->order_number} (URL: {$publicPdfUrl}). Mencoba fallback pesan teks WA.");
+                    WaGateway::sendMessage(
+                        $phone,
+                        $this->waMessage,
+                        $this->serviceOrder->id,
+                        'send_warranty',
+                        'System'
+                    );
+                }
             } else {
                 Log::info("Kirim WA Lunas untuk {$this->serviceOrder->order_number} di-skip karena instruksi Simpan Saja.");
             }
+        } catch (\Throwable $e) {
+            Log::error("Gagal membuat/mengirim Nota Lunas PDF untuk {$this->serviceOrder->order_number}: ".$e->getMessage());
 
-        } catch (\Exception $e) {
-            Log::error("Gagal membuat/mengirim Nota Lunas PDF untuk {$this->serviceOrder->order_number}: " . $e->getMessage());
+            if ($this->sendWa && $this->serviceOrder->customer?->phone) {
+                WaGateway::sendMessage(
+                    $this->serviceOrder->customer->phone,
+                    $this->waMessage,
+                    $this->serviceOrder->id,
+                    'send_warranty',
+                    'System'
+                );
+            }
         }
     }
 }

@@ -13,10 +13,11 @@ Aplikasi mengadopsi arsitektur terdistribusi dengan **Laravel 13 + Inertia/React
 1. **Core Web App (Laravel 13 + React 19 + Inertia v3 + Tailwind CSS v4):** Menangani operasional toko, RBAC (`administrator`, `pegawai`, `teknisi`), akuntansi *cash-basis*, katalog publik, dan cetak struk/PDF.
 2. **Real-Time WebSocket (Laravel Reverb + `@laravel/echo-react`):** Notifikasi lonceng + suara ala WA/IG Web, sinkronisasi live antrean Servis, Kanban, Live Chat WA, Pesanan Daring, Kasir POS, Katalog Admin, dan Dashboard.
 3. **WhatsApp Gateway (Node.js / Baileys):** Jembatan pengiriman/penerimaan pesan WhatsApp ke webhook Laravel (`/api/message`) dengan *echo-cancellation* dan panel diagnostik di `/config/wa`.
-4. **Hybrid AI Customer Service (Python SVM NLP + Groq LLM):**
+4. **Hybrid AI Customer Service & Admin Copilot (Python SVM NLP + Groq LLM):**
    - Pesan masuk dianalisis oleh microservice Python (*Support Vector Machine*).
    - **Skor NLP $\ge 0.75$:** Laravel langsung mengeksekusi aksi deterministik dari database (cek status servis, persetujuan/pembatalan estimasi) tanpa memakan token LLM.
-   - **Skor NLP $< 0.75$:** Dialihkan ke Agen LLM (`CustomerService` via Groq) dengan *tool calling* (`CheckServiceStatus`, `SearchServiceHistory`) dan mekanisme *Human Handoff* otomatis ke Live Chat Admin.
+   - **Skor NLP $< 0.75$:** Dialihkan ke Agen LLM (`CustomerService` via Groq) dengan **5 Database Tools anti-halusinasi** (`CheckServiceStatus`, `SearchServiceHistory`, `SearchProductCatalog`, `SearchSparePartCatalog`, `CheckBookingAndWarranty`) dan mekanisme *Human Handoff* otomatis ke WhatsApp Mini.
+   - **AI Copilot Admin & Bantu Balas WA:** Drawer chat asisten internal (*Read-Only* & sadar RBAC) di header admin untuk menanyakan omzet, antrean servis menginap, stok kritis, dan booking pending, serta tombol **`✨ Bantu Balas AI`** (*human-in-the-loop*) di WhatsApp Mini.
 
 ---
 
@@ -98,16 +99,6 @@ Aplikasi mengadopsi arsitektur terdistribusi dengan **Laravel 13 + Inertia/React
    npm run types:check
    php artisan test
    ```
-
----
-
-## Dokumentasi Internal
-
-- [`docs/PROGRESS_TRACKER.md`](./docs/PROGRESS_TRACKER.md) — Status kelengkapan seluruh fitur Web & Mobile API
-- [`docs/REVISI_LOG.md`](./docs/REVISI_LOG.md) — Catatan lengkap riwayat perubahan & perbaikan bug
-- [`docs/SOP_ALUR_SERVIS.md`](./docs/SOP_ALUR_SERVIS.md) — Standar Operasional Prosedur alur servis, kas, sparepart, dan garansi
-- [`docs/STANDAR_UI_UX.md`](./docs/STANDAR_UI_UX.md) — Pedoman konsistensi UI/UX, paginasi, dan tombol aksi
-- [`docs/PRD_MOBILE_FLUTTER.md`](./docs/PRD_MOBILE_FLUTTER.md) & [`docs/API_SPEC_MOBILE.md`](./docs/API_SPEC_MOBILE.md) — Spesifikasi integrasi aplikasi mobile Flutter
 
 ---
 

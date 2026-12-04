@@ -34,6 +34,7 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
     const [displayEstimatedCost, setDisplayEstimatedCost] = useState('');
     const [displayDownPayment, setDisplayDownPayment] = useState('');
     const [isIndentCase, setIsIndentCase] = useState(false);
+    const [submitMode, setSubmitMode] = useState<'save' | 'wa' | null>(null);
 
     const getLocalDateTimeNow = () => {
         const now = new Date();
@@ -69,6 +70,7 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
             setDisplayEstimatedCost('');
             setDisplayDownPayment('');
             setIsIndentCase(false);
+            setSubmitMode(null);
             clearErrors();
         }
     }, [isOpen]);
@@ -131,8 +133,8 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
         else setData('equipments', [...current, item]);
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
+    const submitOrder = (shouldSendWa: boolean) => {
+        if (processing) return;
 
         // VALIDASI KHUSUS: Jika inden dan unit tidak ditinggal di toko, WAJIB DP
         if (data.is_technician_on_site && isIndentCase && !data.is_unit_left_at_store) {
@@ -148,10 +150,14 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
         if (finalPhone.startsWith('0')) finalPhone = '62' + finalPhone.substring(1);
         else if (finalPhone.startsWith('8') && finalPhone.length >= 1) finalPhone = '62' + finalPhone;
 
-        // Menggunakan transform untuk mengubah data tepat sebelum dikirim ke backend
+        setSubmitMode(shouldSendWa ? 'wa' : 'save');
+        setData('send_wa', shouldSendWa);
+
+        // Kirim send_wa secara eksplisit & sinkron lewat transform agar bebas race condition React state
         transform((currentData) => ({
             ...currentData,
             phone: finalPhone,
+            send_wa: shouldSendWa,
             estimated_cost: currentData.is_technician_on_site ? (currentData.estimated_cost || 0) : 0,
             down_payment: currentData.is_technician_on_site ? (currentData.down_payment || 0) : 0,
             payment_method: currentData.payment_method || 'cash',
@@ -167,9 +173,18 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
                 setIsIndentCase(false);
                 setSelectedCustomer(null);
                 setSuggestions([]);
+                setSubmitMode(null);
                 onClose();
             },
+            onFinish: () => {
+                setSubmitMode(null);
+            },
         });
+    };
+
+    const handleSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        submitOrder(false);
     };
 
     return (
@@ -458,14 +473,14 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
                             Batal
                         </Button>
                         <Button
-                            type="submit"
+                            type="button"
                             size="sm"
                             variant="outline"
                             disabled={processing}
-                            onClick={() => setData('send_wa', true)}
+                            onClick={() => submitOrder(true)}
                             className="border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
                         >
-                            {processing && data.send_wa ? (
+                            {processing && submitMode === 'wa' ? (
                                 <>
                                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                                     Mengirim...
@@ -478,12 +493,12 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
                             )}
                         </Button>
                         <Button
-                            type="submit"
+                            type="button"
                             size="sm"
                             disabled={processing}
-                            onClick={() => setData('send_wa', false)}
+                            onClick={() => submitOrder(false)}
                         >
-                            {processing && !data.send_wa ? (
+                            {processing && submitMode === 'save' ? (
                                 <>
                                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                                     Menyimpan...

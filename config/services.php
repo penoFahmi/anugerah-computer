@@ -38,6 +38,7 @@ return [
     'wa_gateway' => [
         'token' => env('WA_GATEWAY_TOKEN'),
         'url' => env('WA_GATEWAY_URL'),
+        'debounce_seconds' => (int) env('WA_DEBOUNCE_SECONDS', 5),
     ],
 
     'nlp' => [

@@ -8,6 +8,7 @@ use App\Models\ChatLog;
 use App\Jobs\ProcessInboundWaMessage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class WhatsappWebhookController extends Controller
@@ -76,12 +77,20 @@ class WhatsappWebhookController extends Controller
                 'handling_status' => $isFromMe ? 'manual_reply' : 'analyzing',
             ]);
 
-            if (!$isFromMe) {
-                // [THESIS: ORCHESTRATOR EVENT DRIVEN]
-                // Memancarkan Event agar UI bereaksi secara Real-Time tanpa membebani Notifikasi Database.
-                // Diserahkan ke Queue (Background Job) agar webhook merespons instan ke Gateway.
+            if (! $isFromMe) {
+                // [THESIS: ORCHESTRATOR EVENT DRIVEN + TRAILING-EDGE MESSAGE DEBOUNCING]
+                // 1. Broadcast langsung ke UI agar staf melihat bubble chat masuk secara real-time.
                 broadcast(new \App\Events\NewChatMessage($chatLog));
-                ProcessInboundWaMessage::dispatch($chatLog, $serviceOrder, $rawPhone);
+
+                // 2. Catat ID pesan terakhir untuk nomor ini & tunda eksekusi AI beberapa detik
+                // agar pesan beruntun (burst messaging) digabung menjadi 1 konteks utuh.
+                $debounceSeconds = max(0, (int) config('services.wa_gateway.debounce_seconds', 5));
+                Cache::put("wa_debounce_latest:{$rawPhone}", $chatLog->id, now()->addMinutes(2));
+
+                $job = ProcessInboundWaMessage::dispatch($chatLog, $serviceOrder, $rawPhone);
+                if ($debounceSeconds > 0) {
+                    $job->delay(now()->addSeconds($debounceSeconds));
+                }
             }
 
             return response()->json(['status' => 'success'], 200);

@@ -6,11 +6,13 @@ use App\Models\ChatLog;
 use App\Models\ServiceOrder;
 use App\Services\Ai\ChatbotPipeline;
 use App\Services\Ai\IntentHandler;
+use App\Services\WaGateway;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class ProcessInboundWaMessage implements ShouldQueue
@@ -18,6 +20,7 @@ class ProcessInboundWaMessage implements ShouldQueue
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     public $timeout = 120;
+
     public $tries = 1;
 
     public function __construct(
@@ -26,19 +29,28 @@ class ProcessInboundWaMessage implements ShouldQueue
         public string $rawPhone
     ) {}
 
-    private function getChatHistory(): array
+    /**
+     * @param  array<int, int>  $excludeIds
+     */
+    private function getChatHistory(array $excludeIds = []): array
     {
-        $logs = ChatLog::where('phone', $this->rawPhone)
-            ->where('id', '<', $this->chatLog->id)
-            ->latest()
+        $query = ChatLog::where('phone', $this->rawPhone)
+            ->where('id', '<', $this->chatLog->id);
+
+        if (! empty($excludeIds)) {
+            $query->whereNotIn('id', $excludeIds);
+        }
+
+        $logs = $query
+            ->latest('id')
             ->take(6)
             ->get()
             ->reverse();
 
         $history = [];
         foreach ($logs as $log) {
-            // Bersihkan signature dari history agar LLM tidak menirunya
-            $cleanMsg = str_replace(["\n\n-CS", "\n\n-System"], "", $log->message);
+            // Bersihkan signature (format baru maupun legacy) dari history agar LLM tidak menirunya
+            $cleanMsg = WaGateway::stripSignature((string) $log->message);
             $history[] = [
                 'role' => $log->direction === 'inbound' ? 'user' : 'assistant',
                 'content' => trim($cleanMsg),
@@ -50,11 +62,55 @@ class ProcessInboundWaMessage implements ShouldQueue
 
     public function handle(ChatbotPipeline $pipeline, IntentHandler $handler): void
     {
+        $this->chatLog->refresh();
+
+        // Jika pesan ini sudah diproses atau digabung oleh job burst yang lebih baru, lewati.
+        if ($this->chatLog->handling_status !== 'analyzing') {
+            return;
+        }
+
+        // ==========================================
+        // [THESIS: TRAILING-EDGE MESSAGE DEBOUNCING]
+        // Jika pelanggan masih mengetik pesan lanjutan (ada inbound baru dgn ID > chatLog ini),
+        // job ini berhenti diam-diam agar job pesan terakhir yang memproses semuanya sekaligus.
+        // ==========================================
+        $latestCachedId = Cache::get("wa_debounce_latest:{$this->rawPhone}");
+        if (is_numeric($latestCachedId) && (int) $latestCachedId > $this->chatLog->id) {
+            return;
+        }
+
+        $hasNewerPendingInDb = ChatLog::where('phone', $this->rawPhone)
+            ->where('direction', 'inbound')
+            ->where('id', '>', $this->chatLog->id)
+            ->where('handling_status', 'analyzing')
+            ->where('created_at', '>=', now()->subMinutes(2))
+            ->exists();
+
+        if ($hasNewerPendingInDb) {
+            return;
+        }
+
+        // Kumpulkan seluruh pesan beruntun (burst) yang masih berstatus 'analyzing' hingga pesan ini
+        $pendingBurst = ChatLog::where('phone', $this->rawPhone)
+            ->where('direction', 'inbound')
+            ->where('handling_status', 'analyzing')
+            ->where('id', '<=', $this->chatLog->id)
+            ->where('created_at', '>=', now()->subMinutes(2))
+            ->orderBy('id')
+            ->get();
+
+        if ($pendingBurst->isEmpty()) {
+            $pendingBurst = collect([$this->chatLog]);
+        }
+
+        $burstIds = $pendingBurst->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $earlierBurstIds = array_values(array_filter($burstIds, fn (int $id) => $id !== (int) $this->chatLog->id));
+
         // ==========================================
         // [THESIS: HYBRID INTENT RECOGNITION - FSM MUTE STATE]
         // CEK JEDA AI (MUTE) JIKA ADMIN SEDANG AKTIF INTERVENSI
         // ==========================================
-        
+
         // 1. Cek apakah ada permintaan Handoff yang belum dibalas Admin
         $latestHandoffRequest = ChatLog::where('phone', $this->rawPhone)
             ->where('direction', 'inbound')
@@ -69,14 +125,15 @@ class ProcessInboundWaMessage implements ShouldQueue
                 ->whereNotIn('sender_name', ['System', 'AI Customer Servis'])
                 ->where('created_at', '>=', $latestHandoffRequest->created_at)
                 ->exists();
-                
-            if (!$adminRepliedSinceHandoff) {
-                // Mute AI karena menunggu balasan Admin
-                $this->chatLog->update([
+
+            if (! $adminRepliedSinceHandoff) {
+                // Mute seluruh pesan dalam burst ini karena menunggu balasan Admin
+                ChatLog::whereIn('id', $burstIds)->update([
                     'resolved_by' => 'system',
                     'handling_status' => 'muted_waiting_for_admin',
                 ]);
                 Log::info("AI di-mute untuk nomor {$this->rawPhone} karena sedang menunggu balasan Admin dari Handoff sebelumnya.");
+
                 return;
             }
         }
@@ -90,12 +147,36 @@ class ProcessInboundWaMessage implements ShouldQueue
 
         if ($recentAdminReply) {
             // Admin sedang menangani chat ini, AI diam saja
-            $this->chatLog->update([
+            ChatLog::whereIn('id', $burstIds)->update([
                 'resolved_by' => 'human',
                 'handling_status' => 'muted_due_to_admin_activity',
             ]);
             Log::info("AI di-mute untuk nomor {$this->rawPhone} karena ada aktivitas Admin dalam 15 menit terakhir.");
+
             return;
+        }
+
+        // ==========================================
+        // [THESIS: BURST AGGREGATION]
+        // Gabungkan seluruh pesan putus-putus dalam 1 konteks teks utuh di memori,
+        // sambil menjaga bubble asli di DB tetap terpisah & rapi di WhatsApp Mini.
+        // ==========================================
+        $combinedMessage = $pendingBurst
+            ->pluck('message')
+            ->map(fn ($msg) => trim((string) $msg))
+            ->filter()
+            ->implode("\n");
+
+        if ($combinedMessage === '') {
+            $combinedMessage = (string) $this->chatLog->message;
+        }
+
+        if (! empty($earlierBurstIds)) {
+            ChatLog::whereIn('id', $earlierBurstIds)->update([
+                'resolved_by' => 'system',
+                'handling_status' => 'merged_into_burst',
+                'final_intent' => 'merged',
+            ]);
         }
 
         // ==========================================
@@ -103,30 +184,31 @@ class ProcessInboundWaMessage implements ShouldQueue
         // Menerapkan NLP engine (FastAPI/FastText/SVM) sebagai lapis pertama.
         // Jika alpha < 0.75, memicu mekanisme Fallback ke LLM (Groq API).
         // ==========================================
-        $result = $pipeline->process($this->chatLog);
-        
+        $result = $pipeline->process($this->chatLog, $combinedMessage);
+
         // ==========================================
         // [THESIS: TAHAP 2 - DELEGASIKAN TINDAKAN KE HANDLER]
         // FSM mengeksekusi transisi status servis (Update Deterministik)
         // berdasarkan parameter niat operasional yang terklasifikasi.
         // ==========================================
-        $history = $this->getChatHistory();
+        $history = $this->getChatHistory($burstIds);
 
         // Simpan token LLM jika ada (misal dari Fallback LLM)
-        if (isset($result['tokens']) && !empty($result['tokens'])) {
+        if (isset($result['tokens']) && ! empty($result['tokens'])) {
             $this->chatLog->update([
                 'llm_prompt_tokens' => $result['tokens']['prompt'] ?? 0,
                 'llm_completion_tokens' => $result['tokens']['completion'] ?? 0,
             ]);
         }
-        
+
         $handler->handle(
-            $result['intent'], 
-            $this->chatLog, 
-            $this->serviceOrder, 
-            $this->rawPhone, 
-            $history, 
-            $result['source']
+            $result['intent'],
+            $this->chatLog,
+            $this->serviceOrder,
+            $this->rawPhone,
+            $history,
+            $result['source'],
+            $combinedMessage
         );
     }
 
@@ -135,8 +217,8 @@ class ProcessInboundWaMessage implements ShouldQueue
      */
     public function failed(\Throwable $exception): void
     {
-        Log::error("Job ProcessInboundWaMessage Gagal/Timeout: " . $exception->getMessage());
-        
+        Log::error('Job ProcessInboundWaMessage Gagal/Timeout: '.$exception->getMessage());
+
         // Jangan biarkan status menggantung di 'analyzing'
         $this->chatLog->update([
             'resolved_by' => 'system',

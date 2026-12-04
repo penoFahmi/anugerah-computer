@@ -453,12 +453,28 @@ class ServiceOrderController extends Controller
      */
     public function searchCustomer(Request $request): JsonResponse
     {
-        $phone = $request->query('phone');
-        if (strlen((string) $phone) < 4) {
+        $rawPhone = (string) $request->query('phone', '');
+        $digits = preg_replace('/[^0-9]/', '', $rawPhone) ?? '';
+        if (strlen($digits) < 4) {
             return response()->json([]);
         }
 
-        $customers = Customer::with('devices')->where('phone', 'like', "%{$phone}%")->limit(5)->get();
+        $variants = array_unique(array_filter([
+            $digits,
+            str_starts_with($digits, '62') ? '0'.substr($digits, 2) : null,
+            str_starts_with($digits, '0') ? '62'.substr($digits, 1) : null,
+            str_starts_with($digits, '8') ? '62'.$digits : null,
+            str_starts_with($digits, '8') ? '0'.$digits : null,
+        ]));
+
+        $customers = Customer::with('devices')
+            ->where(function ($query) use ($variants) {
+                foreach ($variants as $variant) {
+                    $query->orWhere('phone', 'like', "%{$variant}%");
+                }
+            })
+            ->limit(5)
+            ->get();
 
         return response()->json($customers);
     }

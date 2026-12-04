@@ -12,6 +12,35 @@ use Illuminate\Support\Facades\Log;
 
 class WaGateway
 {
+    public const SIGNATURE_SYSTEM = '_— Sistem Otomatis_';
+
+    public const SIGNATURE_AI = '_— Asisten AI_';
+
+    public static function adminSignature(?User $user): string
+    {
+        $fullName = trim((string) ($user?->name ?? 'Admin'));
+        $words = preg_split('/\s+/', $fullName) ?: ['Admin'];
+        $initials = count($words) >= 2
+            ? strtoupper(substr($words[0], 0, 1).substr(end($words), 0, 1))
+            : strtoupper(substr($words[0], 0, 1));
+
+        return "_— Admin ({$initials})_";
+    }
+
+    /**
+     * Hapus tanda tangan bot/sistem/admin (format baru maupun legacy) sebelum masuk ke history LLM.
+     */
+    public static function stripSignature(string $message): string
+    {
+        $cleaned = preg_replace(
+            '/\n{1,2}(?:_—\s*(?:Sistem Otomatis|Asisten AI|Admin\s*\([^)]+\))_|-(?:System|CS|[A-Z]{1,3}))\s*$/u',
+            '',
+            trim($message)
+        );
+
+        return trim((string) ($cleaned ?? $message));
+    }
+
     private static function getBaseUrl(): string
     {
         return rtrim((string) config('services.wa_gateway.url'), '/');
@@ -119,7 +148,7 @@ class WaGateway
         return "Halo Kak *{$customerName}*,\n\n"
             ."Unit *{$deviceName}* telah berhasil didaftarkan di *{$storeName}* dengan No. Nota: *{$order->order_number}*."
             ."{$detailBlock}{$attachmentNote}\n\n"
-            ."Terima kasih banyak atas kepercayaan Anda.\n\n-System";
+            ."Terima kasih banyak atas kepercayaan Anda.\n\n".self::SIGNATURE_SYSTEM;
     }
 
     public static function sendReceiptWithPdf(ServiceOrder $order, string $pdfUrl): bool
@@ -182,7 +211,7 @@ class WaGateway
 
         $message = "Halo Kak *{$customerName}*,\n\n"
             ."Untuk perbaikan unit *{$deviceName}* (Nota: *{$order->order_number}*), estimasi biaya perbaikannya sebesar *{$formattedCost}*.{$notesBlock}\n\n"
-            ."Apakah Anda *Setuju* untuk melanjutkan perbaikan dengan biaya tersebut?\n\nTerima kasih.\n\n-System";
+            ."Apakah Anda *Setuju* untuk melanjutkan perbaikan dengan biaya tersebut?\n\nTerima kasih.\n\n".self::SIGNATURE_SYSTEM;
 
         return self::sendMessage($phone, $message, $order->id, 'send_offer', 'System');
     }
@@ -288,7 +317,7 @@ class WaGateway
                 break;
         }
 
-        $message .= "\n\n-System";
+        $message .= "\n\n".self::SIGNATURE_SYSTEM;
 
         return self::sendMessage($phone, $message, $order->id, 'status_update', 'System');
     }
@@ -305,7 +334,7 @@ class WaGateway
         $deviceName = trim(($order->device?->brand ?? '').' '.($order->device?->model ?? '')) ?: 'Perangkat';
 
         if ($status === 'returned') {
-            return "Halo Kak *{$customerName}*,\n\nUnit *{$deviceName}* (Nota: *{$order->order_number}*) telah Anda ambil kembali (Status: Batal Servis).\n\nTerima kasih telah berkunjung ke {$storeName}. Jika butuh bantuan di lain waktu, jangan ragu untuk menghubungi kami. 🙏\n\n-System";
+            return "Halo Kak *{$customerName}*,\n\nUnit *{$deviceName}* (Nota: *{$order->order_number}*) telah Anda ambil kembali (Status: Batal Servis).\n\nTerima kasih telah berkunjung ke {$storeName}. Jika butuh bantuan di lain waktu, jangan ragu untuk menghubungi kami. 🙏\n\n".self::SIGNATURE_SYSTEM;
         }
 
         if ($warrantyDays > 0) {
@@ -314,29 +343,25 @@ class WaGateway
             return "Terima kasih Kak *{$customerName}* telah mempercayakan perbaikan unit *{$deviceName}* (Nota: *{$order->order_number}*) di {$storeName}.\n\n"
                 ."Unit Anda telah diserahkan dan masa garansi perbaikan aktif selama {$warrantyDays} hari hingga *{$endDate}*.\n"
                 ."Kode Garansi: *{$warrantyCode}*\n\n"
-                ."Harap simpan pesan ini sebagai bukti garansi. Semoga unitnya awet selalu! 🙏\n\n-System";
+                ."Harap simpan pesan ini sebagai bukti garansi. Semoga unitnya awet selalu! 🙏\n\n".self::SIGNATURE_SYSTEM;
         }
 
         if ($isWarrantyClaim) {
             return "Halo Kak *{$customerName}*,\n\n"
-                ."Unit *{$deviceName}* untuk klaim garansi (Nota: *{$order->order_number}*) telah selesai diperbaiki dan diserahkan kembali. Semoga unitnya awet dan dapat digunakan dengan lancar! Jika ada keluhan lain, jangan ragu untuk menghubungi kami. 🙏\n\n-System";
+                ."Unit *{$deviceName}* untuk klaim garansi (Nota: *{$order->order_number}*) telah selesai diperbaiki dan diserahkan kembali. Semoga unitnya awet dan dapat digunakan dengan lancar! Jika ada keluhan lain, jangan ragu untuk menghubungi kami. 🙏\n\n".self::SIGNATURE_SYSTEM;
         }
 
         return "Terima kasih Kak *{$customerName}* telah mempercayakan perbaikan unit *{$deviceName}* (Nota: *{$order->order_number}*) di {$storeName}.\n\n"
-            ."Unit Anda telah diserahkan. Semoga unitnya awet dan dapat digunakan dengan lancar kembali! Jika ada keluhan lain, jangan ragu untuk menghubungi kami. 🙏\n\n-System";
+            ."Unit Anda telah diserahkan. Semoga unitnya awet dan dapat digunakan dengan lancar kembali! Jika ada keluhan lain, jangan ragu untuk menghubungi kami. 🙏\n\n".self::SIGNATURE_SYSTEM;
     }
 
     /**
      * [FSM STATE OVERRIDE]
-     * Mengirim pesan manual dari Admin/Staff dengan menyematkan inisial/tanda tangan.
+     * Mengirim pesan manual dari Admin/Staff dengan menyematkan tanda tangan Admin (Nama Depan).
      */
     public static function sendManualMessage(string $phone, string $rawMessage, ?User $user, ?int $serviceOrderId = null): bool
     {
-        $fullName = $user ? $user->name : 'Admin';
-        $words = explode(' ', trim($fullName));
-        $initials = count($words) >= 2 ? strtoupper(substr($words[0], 0, 1).substr(end($words), 0, 1)) : strtoupper(substr($words[0], 0, 1));
-
-        $finalMessage = trim($rawMessage)."\n\n-{$initials}";
+        $finalMessage = trim($rawMessage)."\n\n".self::adminSignature($user);
 
         return self::sendMessage(
             $phone,

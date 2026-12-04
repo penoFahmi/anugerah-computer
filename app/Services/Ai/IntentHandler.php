@@ -3,11 +3,14 @@
 namespace App\Services\Ai;
 
 use App\Ai\Agents\CustomerService;
+use App\Enums\BookingStatus;
 use App\Enums\ServiceStatus;
+use App\Enums\WarrantyStatus;
 use App\Events\ChatRequiresHuman;
 use App\Events\ServiceOrderBroadcast;
 use App\Models\BotAutoReply;
 use App\Models\ChatLog;
+use App\Models\OnlineBooking;
 use App\Models\ServiceOrder;
 use App\Models\User;
 use App\Notifications\RequiresHumanAttention;
@@ -19,8 +22,12 @@ use Illuminate\Support\Facades\Notification;
 
 class IntentHandler
 {
-    public function handle(string $intent, ChatLog $chatLog, ?ServiceOrder $serviceOrder, string $rawPhone, array $history, string $source): void
+    public function handle(string $intent, ChatLog $chatLog, ?ServiceOrder $serviceOrder, string $rawPhone, array $history, string $source, ?string $overrideMessage = null): void
     {
+        $effectiveMessage = ($overrideMessage !== null && trim($overrideMessage) !== '')
+            ? trim($overrideMessage)
+            : (string) $chatLog->message;
+
         $needsHumanHandoff = false;
         $handoffReason = '';
 
@@ -62,17 +69,27 @@ class IntentHandler
         }
 
         // 2. CEK KATA KUNCI DARURAT (ADMIN/CS) ATAU PEMBATALAN SEPIHAK
-        $lowercaseMessage = strtolower($chatLog->message);
+        $lowercaseMessage = strtolower($effectiveMessage);
         if (preg_match('/\b(admin|cs|manusia|operator)\b/i', $lowercaseMessage)) {
             $needsHumanHandoff = true;
             $handoffReason = 'Pelanggan secara eksplisit meminta Admin/CS via kata kunci.';
         }
 
-        // Cek jika status sudah disetujui/dikerjakan, lalu user mencoba batal
-        if (! $needsHumanHandoff && $serviceOrder && in_array($serviceOrder->status->value, ['approved', 'in_progress'])) {
-            if ($intent === 'batal' || preg_match('/\b(batal|cancel|gak jadi|ndak jadi|tdk jadi|tidak jadi|urung|cancel)\b/i', $lowercaseMessage)) {
+        // Cek jika status sudah disetujui/dikerjakan (termasuk skenario multi-unit), lalu user mencoba batal
+        if (! $needsHumanHandoff && ($intent === 'batal' || preg_match('/\b(batal|cancel|gak jadi|ndak jadi|tdk jadi|tidak jadi|urung)\b/i', $lowercaseMessage))) {
+            $lockedInProgressOrder = ($serviceOrder && in_array($serviceOrder->status->value, ['approved', 'in_progress'], true))
+                ? $serviceOrder
+                : ServiceOrder::whereHas('customer', function ($q) use ($rawPhone) {
+                    $altPhone = str_starts_with($rawPhone, '62') ? '0'.substr($rawPhone, 2) : $rawPhone;
+                    $q->where('phone', $rawPhone)->orWhere('phone', $altPhone);
+                })
+                    ->whereIn('status', [ServiceStatus::APPROVED->value, ServiceStatus::IN_PROGRESS->value])
+                    ->latest('id')
+                    ->first();
+
+            if ($lockedInProgressOrder) {
                 $needsHumanHandoff = true;
-                $handoffReason = 'Pelanggan mencoba membatalkan servis yang sudah berstatus '.$serviceOrder->status->label().'. Membutuhkan intervensi Admin.';
+                $handoffReason = 'Pelanggan mencoba membatalkan servis yang sudah berstatus '.$lockedInProgressOrder->status->label()." ({$lockedInProgressOrder->order_number}). Membutuhkan intervensi Admin.";
             }
         }
 
@@ -86,7 +103,7 @@ class IntentHandler
         // 4. KELOMPOK AMAN (AI GENERATIF BEKERJA)
         // Jika pelanggan setuju/batal yang sah, atau sekadar tanya status/info, LLM merangkai teks balasan
         try {
-            $this->handleGenerative($chatLog, $serviceOrder, $rawPhone, $history, $source, $intent);
+            $this->handleGenerative($chatLog, $serviceOrder, $rawPhone, $history, $source, $intent, $effectiveMessage);
         } catch (\Throwable $e) {
             // FALLBACK DARURAT: Jika Kuota API Groq habis atau internet mati, ambil dari DB
             Log::error('LLM Down, fallback to DB: '.$e->getMessage());
@@ -104,7 +121,7 @@ class IntentHandler
                 'handling_status' => 'db_fallback_triggered',
                 'final_intent' => $intent, // Intent still valid
             ]);
-            WaGateway::sendMessage($rawPhone, $autoReply->response_text."\n\n-System", $serviceOrder?->id, 'db_fallback_reply', 'System');
+            WaGateway::sendMessage($rawPhone, $autoReply->response_text."\n\n".WaGateway::SIGNATURE_SYSTEM, $serviceOrder?->id, 'db_fallback_reply', 'System');
         } else {
             // Jika bot mati dan tidak ada template baku di DB, panggil Manusia!
             $this->triggerHumanHandoff($chatLog, $rawPhone, $serviceOrder, "Sistem AI (LLM) Error/Mati, dan tidak ada DB Fallback untuk intent: {$intent}");
@@ -136,6 +153,16 @@ class IntentHandler
             // Ambil dari database auto replies
             $autoReply = BotAutoReply::where('intent_name', $intent)->first();
             $balasan = $autoReply ? $autoReply->response_text : 'Terkait hal tersebut, mohon hubungi admin kami ya Kak.';
+
+            // Cantumkan referensi nota & unit agar jelas saat pelanggan memiliki lebih dari 1 unit
+            if ($serviceOrder && in_array($intent, ['setuju', 'batal'], true)) {
+                $serviceOrder->loadMissing(['device' => fn ($q) => $q->withTrashed()]);
+                $unitLabel = trim(($serviceOrder->device?->brand ?? '').' '.($serviceOrder->device?->model ?? ''));
+                $refLine = $unitLabel !== ''
+                    ? "\n\nUnit: *{$unitLabel}* (Nota: *{$serviceOrder->order_number}*)"
+                    : "\n\nNota: *{$serviceOrder->order_number}*";
+                $balasan .= $refLine;
+            }
         }
 
         $isLlm = ($source !== 'agent_nlp_fasttext');
@@ -154,66 +181,160 @@ class IntentHandler
         // maka pesan keluarnya murni dari 'system', tanpa memandang apakah
         // pesan masuknya ditebak oleh NLP Lokal atau Fallback LLM.
         $senderName = 'System';
-        $signature = '-System';
+        $signature = WaGateway::SIGNATURE_SYSTEM;
         $outboundResolver = 'system';
 
         WaGateway::sendMessage($rawPhone, $balasan."\n\n".$signature, $serviceOrder?->id, $msgType, $senderName, $outboundResolver);
     }
 
-    protected function handleGenerative(ChatLog $chatLog, ?ServiceOrder $serviceOrder, string $rawPhone, array $history, string $source, string $intent = 'lainnya'): void
+    /**
+     * Membangun ringkasan konteks lengkap seluruh unit servis & booking milik pelanggan
+     * agar AI memahami skenario multi-unit secara akurat tanpa halusinasi.
+     */
+    public static function buildCustomerContext(string $rawPhone, ?ServiceOrder $primaryOrder = null, string $intent = 'lainnya'): string
     {
-        $originalMessage = $chatLog->message;
-        $systemContext = '';
+        $digits = preg_replace('/[^0-9]/', '', $rawPhone) ?? '';
+        $phoneVariants = array_values(array_unique(array_filter([
+            $rawPhone,
+            $digits,
+            str_starts_with($digits, '62') ? '0'.substr($digits, 2) : null,
+            str_starts_with($digits, '0') ? '62'.substr($digits, 1) : null,
+            str_starts_with($digits, '8') ? '62'.$digits : null,
+            str_starts_with($digits, '8') ? '0'.$digits : null,
+        ])));
+
+        $allOrders = ServiceOrder::with([
+            'customer' => fn ($q) => $q->withTrashed(),
+            'device' => fn ($q) => $q->withTrashed(),
+            'warranty',
+        ])
+            ->whereHas('customer', fn ($q) => $q->whereIn('phone', $phoneVariants))
+            ->latest('id')
+            ->take(15)
+            ->get();
+
+        // Pastikan primaryOrder ikut termuat jika ada (mis. nomor HP pelanggan berbeda format)
+        if ($primaryOrder && ! $allOrders->contains('id', $primaryOrder->id)) {
+            $primaryOrder->loadMissing([
+                'customer' => fn ($q) => $q->withTrashed(),
+                'device' => fn ($q) => $q->withTrashed(),
+                'warranty',
+            ]);
+            $allOrders->prepend($primaryOrder);
+        }
+
+        $activeOrders = $allOrders
+            ->filter(fn (ServiceOrder $o) => ! in_array($o->status->value, [ServiceStatus::TAKEN->value, ServiceStatus::RETURNED->value], true))
+            ->values();
+
+        $pastOrders = $allOrders
+            ->filter(fn (ServiceOrder $o) => in_array($o->status->value, [ServiceStatus::TAKEN->value, ServiceStatus::RETURNED->value], true))
+            ->take(3)
+            ->values();
+
+        $activeBookings = OnlineBooking::with(['product' => fn ($q) => $q->withTrashed()])
+            ->whereIn('customer_phone', $phoneVariants)
+            ->whereIn('status', [BookingStatus::PENDING->value, BookingStatus::CONFIRMED->value])
+            ->latest('id')
+            ->take(5)
+            ->get();
+
+        if ($activeOrders->isEmpty() && $pastOrders->isEmpty() && $activeBookings->isEmpty()) {
+            return "- Pelanggan baru / belum ada nota servis maupun booking aktif di database.\n"
+                ."- Intent NLP: {$intent}";
+        }
+
+        $customerName = $allOrders->first()?->customer?->name
+            ?? $activeBookings->first()?->customer_name
+            ?? 'Pelanggan';
+
+        $lines = [
+            "- Pelanggan terdaftar: {$customerName} (No. WA: {$rawPhone})",
+            "- Total unit servis AKTIF / BELUM DIAMBIL saat ini: {$activeOrders->count()} unit"
+                .' (Berada di toko: '.$activeOrders->where('is_unit_left_at_store', true)->count().' unit)',
+        ];
+
+        if ($activeOrders->isNotEmpty()) {
+            $totalKnownCost = 0.0;
+            $totalDp = 0.0;
+            $pendingEstimateCount = 0;
+
+            $unitLines = [];
+            foreach ($activeOrders as $idx => $o) {
+                $unit = trim(($o->device?->brand ?? '').' '.($o->device?->model ?? '')) ?: ($o->device?->device_type ?? 'Perangkat');
+                $dp = (float) ($o->down_payment ?? 0);
+                $final = $o->final_cost !== null ? (float) $o->final_cost : null;
+                $est = (float) ($o->estimated_cost ?? 0);
+                $activeCost = ($final !== null && $final > 0) ? $final : $est;
+
+                if ($activeCost > 0) {
+                    $totalKnownCost += $activeCost;
+                    $totalDp += $dp;
+                    $rem = max(0, $activeCost - $dp);
+                    $costText = 'Rp '.number_format($activeCost, 0, ',', '.').' (DP Rp '.number_format($dp, 0, ',', '.').', Sisa Rp '.number_format($rem, 0, ',', '.').')';
+                } else {
+                    $pendingEstimateCount++;
+                    $costText = 'Menunggu hasil cek teknisi';
+                }
+
+                $locText = $o->is_unit_left_at_store ? 'Di toko' : 'Dibawa pulang pelanggan';
+                $notesPart = trim((string) ($o->technician_notes ?? '')) !== ''
+                    ? ' | Catatan Teknisi: '.trim((string) $o->technician_notes)
+                    : '';
+
+                $unitLines[] = '  '.($idx + 1).". Nota {$o->order_number} | Unit: {$unit} | Keluhan: {$o->complaint} | Status: {$o->status->label()} | Biaya: {$costText} | Posisi: {$locText}{$notesPart}";
+            }
+
+            if ($totalKnownCost > 0) {
+                $totalRemaining = max(0, $totalKnownCost - $totalDp);
+                $pendingSuffix = $pendingEstimateCount > 0 ? " (+ {$pendingEstimateCount} unit belum ada estimasi)" : '';
+                $lines[] = '- Total biaya gabungan unit yang sudah ada estimasi: Rp '.number_format($totalKnownCost, 0, ',', '.')
+                    .' | Total DP: Rp '.number_format($totalDp, 0, ',', '.')
+                    .' | Total Sisa: Rp '.number_format($totalRemaining, 0, ',', '.').$pendingSuffix;
+            }
+
+            $lines[] = '- DAFTAR SEMUA UNIT SERVIS AKTIF / BELUM DIAMBIL:';
+            $lines = array_merge($lines, $unitLines);
+        }
+
+        if ($pastOrders->isNotEmpty()) {
+            $lines[] = '- RIWAYAT UNIT TERAKHIR YANG SUDAH SELESAI/DIKEMBALIKAN:';
+            foreach ($pastOrders as $o) {
+                $unit = trim(($o->device?->brand ?? '').' '.($o->device?->model ?? '')) ?: 'Perangkat';
+                $warrantyText = 'Tanpa garansi';
+                if ($o->warranty) {
+                    $wRaw = $o->warranty->status instanceof WarrantyStatus ? $o->warranty->status->value : (string) $o->warranty->status;
+                    $wEnd = $o->warranty->end_date ? Carbon::parse($o->warranty->end_date)->translatedFormat('d M Y') : '-';
+                    $warrantyText = "Garansi {$o->warranty->warranty_code} (".strtoupper($wRaw).", s/d {$wEnd})";
+                }
+                $lines[] = "  * Nota {$o->order_number} | Unit: {$unit} | Status: {$o->status->label()} | {$warrantyText}";
+            }
+        }
+
+        if ($activeBookings->isNotEmpty()) {
+            $lines[] = '- BOOKING LAPTOP ONLINE AKTIF:';
+            foreach ($activeBookings as $b) {
+                $lines[] = "  * {$b->booking_number} | Unit: ".($b->product?->name ?? 'Laptop')." | Status: {$b->status->label()}";
+            }
+        }
+
+        $lines[] = '- ATURAN PENTING MULTI-UNIT:';
+        $lines[] = '  * Jawab jumlah unit, status tiap unit, dan total biaya berdasarkan SEMUA unit pada daftar di atas (jangan hanya menyebut 1 unit jika pelanggan punya lebih dari 1 unit).';
+        $lines[] = '  * Untuk unit berposisi "Di toko", JANGAN menyuruh pelanggan membawa unit ke toko lagi.';
+        $lines[] = "- Intent NLP: {$intent}";
+
+        return implode("\n", $lines);
+    }
+
+    protected function handleGenerative(ChatLog $chatLog, ?ServiceOrder $serviceOrder, string $rawPhone, array $history, string $source, string $intent = 'lainnya', ?string $overrideMessage = null): void
+    {
+        $originalMessage = ($overrideMessage !== null && trim($overrideMessage) !== '')
+            ? trim($overrideMessage)
+            : (string) $chatLog->message;
+        $systemContext = self::buildCustomerContext($rawPhone, $serviceOrder, $intent);
 
         if ($serviceOrder) {
-            $serviceOrder->load('warranty');
-            $warrantyStatus = 'Belum terbit (karena unit belum selesai diservis atau dikembalikan)';
-            if (in_array($serviceOrder->status->value, ['completed', 'returned', 'taken'])) {
-                if ($serviceOrder->warranty) {
-                    $wStatus = strtoupper($serviceOrder->warranty->status->label());
-                    $wEndDate = Carbon::parse($serviceOrder->warranty->end_date)->format('d M Y');
-                    $warrantyStatus = "{$wStatus} (Berlaku s/d: {$wEndDate})";
-                } else {
-                    $warrantyStatus = 'Tidak Ada Garansi';
-                }
-            }
-
-            if ($serviceOrder->is_unit_left_at_store) {
-                $unitLocationContext = '- Unit laptop pelanggan SAAT INI SUDAH ADA DI TOKO (telah dititipkan). JANGAN PERNAH menyuruh pelanggan membawa unit ke toko lagi. Jika mereka setuju servis, katakan saja mekanik akan langsung mengerjakannya.';
-            } else {
-                $unitLocationContext = '- Unit laptop pelanggan SAAT INI DIBAWA PULANG oleh pelanggan. Jika mereka setuju servis, minta mereka membawa unit kembali ke toko.';
-            }
-
-            $dp = (float) ($serviceOrder->down_payment ?? 0);
-            $final = $serviceOrder->final_cost !== null ? (float) $serviceOrder->final_cost : null;
-            $estimated = (float) ($serviceOrder->estimated_cost ?? 0);
-            $activeCost = ($final !== null && $final > 0) ? $final : $estimated;
-            $remaining = $serviceOrder->status->value === 'taken' ? 0 : max(0, $activeCost - $dp);
-            $costSummary = $serviceOrder->status->value === 'taken'
-                ? 'Rp '.number_format($activeCost, 0, ',', '.').' (SUDAH LUNAS)'
-                : ($activeCost > 0
-                    ? 'Total Rp '.number_format($activeCost, 0, ',', '.').' | DP Rp '.number_format($dp, 0, ',', '.').' | Sisa Rp '.number_format($remaining, 0, ',', '.')
-                    : 'Menunggu hasil cek teknisi');
-            $techNotesLine = $serviceOrder->technician_notes
-                ? "- Catatan Teknisi: {$serviceOrder->technician_notes}\n"
-                : '';
-
-            $systemContext =
-                "- Pelanggan ini menggunakan nomor HP yang terdaftar.\n".
-                "- Nota: {$serviceOrder->order_number}\n".
-                "- Unit: {$serviceOrder->device->brand} {$serviceOrder->device->model}\n".
-                "- Status: {$serviceOrder->status->label()}\n".
-                "- Biaya: {$costSummary}\n".
-                $techNotesLine.
-                "- Garansi: {$warrantyStatus}\n".
-                "{$unitLocationContext}\n".
-                "- Intent NLP: {$intent}";
-
             $serviceOrder->update(['last_customer_message' => $originalMessage]);
-        } else {
-            $systemContext =
-                "- Pelanggan baru / Tidak ada nota aktif.\n".
-                "- Intent NLP: {$intent}";
         }
 
         // Pass history AND system context ke constructor
@@ -240,13 +361,13 @@ class IntentHandler
             'llm_completion_tokens' => $existingCompletion + $csCompletionTokens,
         ]);
 
-        WaGateway::sendMessage($rawPhone, $aiResponse."\n\n-CS", $serviceOrder?->id, 'llm_cs_reply', 'AI Customer Servis', $resolvedBy);
+        WaGateway::sendMessage($rawPhone, $aiResponse."\n\n".WaGateway::SIGNATURE_AI, $serviceOrder?->id, 'llm_cs_reply', 'AI Customer Servis', $resolvedBy);
     }
 
     public function triggerHumanHandoff(ChatLog $chatLog, string $rawPhone, ?ServiceOrder $serviceOrder, string $alasan): void
     {
         $balasan = 'Maaf Kak, pesan Anda akan segera ditangani langsung oleh Admin toko kami. Mohon tunggu sebentar ya. 🙏';
-        WaGateway::sendMessage($rawPhone, $balasan."\n\n-System", $serviceOrder?->id, 'human_handoff_trigger', 'System');
+        WaGateway::sendMessage($rawPhone, $balasan."\n\n".WaGateway::SIGNATURE_SYSTEM, $serviceOrder?->id, 'human_handoff_trigger', 'System');
 
         $chatLog->update([
             'resolved_by' => 'system',

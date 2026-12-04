@@ -88,7 +88,6 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
     const handlePhoneChange = (val: string) => {
         // Otomatis format nomor HP jadi +62 8XX-XXXX-XXXX
         const displayVal = formatIndonesianPhone(val);
-        setData('phone', displayVal);
 
         // Bersihkan hanya untuk API pencarian
         let numericVal = displayVal.replace(/\D/g, '');
@@ -97,9 +96,15 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
 
         if (selectedCustomer) {
             setSelectedCustomer(null);
-            setData('customer_id', '');
-            setData('name', '');
-            setData('device_id', '');
+            setData((prev) => ({
+                ...prev,
+                phone: displayVal,
+                customer_id: '',
+                name: '',
+                device_id: '',
+            }));
+        } else {
+            setData('phone', displayVal);
         }
 
         if (numericVal.length >= 4) {
@@ -117,14 +122,37 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
                 }
             }, 400);
         } else {
+            if (searchTimeout.current) clearTimeout(searchTimeout.current);
+            setIsSearching(false);
             setSuggestions([]);
         }
     };
 
     const handleSelectCustomer = (customer: Customer) => {
+        if (searchTimeout.current) clearTimeout(searchTimeout.current);
+        setIsSearching(false);
         setSelectedCustomer(customer);
         setSuggestions([]);
-        setData((prev) => ({ ...prev, phone: customer.phone, name: customer.name, customer_id: customer.id.toString(), device_id: '' }));
+        clearErrors('phone', 'name', 'customer_id', 'device_id');
+        setData((prev) => ({
+            ...prev,
+            phone: formatIndonesianPhone(customer.phone),
+            name: customer.name,
+            customer_id: customer.id.toString(),
+            device_id: 'new_device',
+        }));
+    };
+
+    const handleClearSelectedCustomer = () => {
+        setSelectedCustomer(null);
+        setSuggestions([]);
+        setData((prev) => ({
+            ...prev,
+            phone: '',
+            name: '',
+            customer_id: '',
+            device_id: '',
+        }));
     };
 
     const handleEquipmentToggle = (item: string) => {
@@ -153,10 +181,15 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
         setSubmitMode(shouldSendWa ? 'wa' : 'save');
         setData('send_wa', shouldSendWa);
 
-        // Kirim send_wa secara eksplisit & sinkron lewat transform agar bebas race condition React state
+        // Kirim send_wa, customer_id, & device_id secara bersih & sinkron via transform
         transform((currentData) => ({
             ...currentData,
             phone: finalPhone,
+            customer_id: currentData.customer_id ? Number(currentData.customer_id) : null,
+            device_id:
+                currentData.device_id && currentData.device_id !== 'new_device'
+                    ? Number(currentData.device_id)
+                    : null,
             send_wa: shouldSendWa,
             estimated_cost: currentData.is_technician_on_site ? (currentData.estimated_cost || 0) : 0,
             down_payment: currentData.is_technician_on_site ? (currentData.down_payment || 0) : 0,
@@ -208,9 +241,16 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
 
                     <div className="custom-scrollbar flex-1 overflow-y-auto p-6">
                         {Object.keys(errors).length > 0 && (
-                            <Alert variant="destructive" className="mb-6 py-3 border-red-500/50 bg-red-50 dark:bg-red-950/20">
+                            <Alert variant="destructive" className="mb-6 border-red-500/50 bg-red-50 py-3 dark:bg-red-950/20">
                                 <AlertCircle className="h-4 w-4" />
-                                <AlertDescription className="text-xs font-semibold">Terdapat kesalahan format data. Silakan periksa kolom yang ditandai merah.</AlertDescription>
+                                <AlertDescription className="space-y-1 text-xs">
+                                    <p className="font-semibold">Terdapat kesalahan format data:</p>
+                                    <ul className="list-disc space-y-0.5 pl-4">
+                                        {Object.values(errors).map((msg, i) => (
+                                            <li key={i}>{msg}</li>
+                                        ))}
+                                    </ul>
+                                </AlertDescription>
                             </Alert>
                         )}
 
@@ -220,38 +260,54 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
                                 {/* Panel Pelanggan */}
                                 <div className="space-y-4">
                                     <h3 className="text-base font-semibold text-foreground border-b border-border pb-2">Informasi Pelanggan</h3>
-                                    
-                                    <div className="space-y-2">
-                                        <Label htmlFor="name" className={errors.name ? 'text-destructive font-semibold' : 'text-slate-600 dark:text-slate-400 font-semibold'}>
-                                            Nama Lengkap <span className="text-destructive">*</span>
-                                        </Label>
-                                        <Input id="name" placeholder="Sesuai identitas" value={data.name} onChange={(e) => setData('name', e.target.value)} readOnly={!!selectedCustomer} className={selectedCustomer ? 'cursor-not-allowed bg-slate-100 dark:bg-slate-900 text-slate-500' : errors.name ? 'border-destructive' : 'border-slate-300 dark:border-slate-700'} />
-                                        {selectedCustomer && <p className="text-xs font-medium text-emerald-600 dark:text-emerald-500 mt-1">✓ Memuat data pelanggan terdaftar.</p>}
-                                        {errors.name && <p className="text-xs font-medium text-destructive mt-1">{errors.name}</p>}
-                                    </div>
-                                    
+
                                     <div className="relative space-y-2">
                                         <Label htmlFor="phone" className={errors.phone ? 'text-destructive font-semibold' : 'text-slate-600 dark:text-slate-400 font-semibold'}>
                                             No. WhatsApp <span className="text-destructive">*</span>
                                         </Label>
                                         <div className="relative">
                                             <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-                                            <Input id="phone" type="tel" placeholder="Contoh: 081234..." className={`bg-background pl-9 transition-colors ${errors.phone ? 'border-destructive focus-visible:ring-destructive' : 'border-slate-300 dark:border-slate-700'}`} value={data.phone} onChange={(e) => handlePhoneChange(e.target.value)} autoComplete="off" />
+                                            <Input id="phone" type="tel" placeholder="Ketik no. WA untuk cari pelanggan lama / baru..." className={`bg-background pl-9 transition-colors ${errors.phone ? 'border-destructive focus-visible:ring-destructive' : 'border-slate-300 dark:border-slate-700'}`} value={data.phone} onChange={(e) => handlePhoneChange(e.target.value)} autoComplete="off" />
                                             {isSearching && <Loader2 className="absolute top-2.5 right-3 h-4 w-4 animate-spin text-slate-400" />}
                                         </div>
                                         {errors.phone && <p className="text-xs font-medium text-destructive">{errors.phone}</p>}
-                                        
+
                                         {suggestions.length > 0 && !selectedCustomer && (
                                             <div className="absolute z-50 mt-1 w-full overflow-hidden rounded-md border border-slate-200 dark:border-slate-800 bg-popover shadow-lg">
-                                                <div className="bg-slate-100 dark:bg-slate-800/50 px-3 py-2 text-xs font-medium text-slate-500 uppercase tracking-wider">Hasil Pencarian ({suggestions.length})</div>
+                                                <div className="bg-slate-100 dark:bg-slate-800/50 px-3 py-2 text-xs font-medium text-slate-500 uppercase tracking-wider">Pelanggan Terdaftar ({suggestions.length})</div>
                                                 {suggestions.map((cust) => (
-                                                    <button key={cust.id} type="button" className="w-full border-b border-slate-100 dark:border-slate-800 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/80 focus:bg-slate-50 transition-colors" onClick={() => handleSelectCustomer(cust)}>
+                                                    <button key={cust.id} type="button" className="w-full cursor-pointer border-b border-slate-100 dark:border-slate-800 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/80 focus:bg-slate-50 transition-colors" onClick={() => handleSelectCustomer(cust)}>
                                                         <div className="text-sm font-semibold text-foreground">{cust.name}</div>
-                                                        <div className="mt-0.5 font-mono text-xs text-slate-500">{cust.phone}</div>
+                                                        <div className="mt-0.5 font-mono text-xs text-slate-500">
+                                                            {formatIndonesianPhone(cust.phone)}
+                                                            {cust.devices && cust.devices.length > 0 ? ` • ${cust.devices.length} perangkat` : ''}
+                                                        </div>
                                                     </button>
                                                 ))}
                                             </div>
                                         )}
+                                    </div>
+
+                                    <div className="space-y-2">
+                                        <Label htmlFor="name" className={errors.name ? 'text-destructive font-semibold' : 'text-slate-600 dark:text-slate-400 font-semibold'}>
+                                            Nama Lengkap <span className="text-destructive">*</span>
+                                        </Label>
+                                        <Input id="name" placeholder="Sesuai identitas" value={data.name} onChange={(e) => setData('name', e.target.value)} readOnly={!!selectedCustomer} className={selectedCustomer ? 'cursor-not-allowed bg-slate-100 dark:bg-slate-900 text-slate-500' : errors.name ? 'border-destructive' : 'border-slate-300 dark:border-slate-700'} />
+                                        {selectedCustomer && (
+                                            <div className="mt-1 flex items-center justify-between gap-2">
+                                                <p className="text-xs font-medium text-emerald-600 dark:text-emerald-500">
+                                                    ✓ Memuat data pelanggan terdaftar.
+                                                </p>
+                                                <button
+                                                    type="button"
+                                                    onClick={handleClearSelectedCustomer}
+                                                    className="cursor-pointer text-xs font-medium text-primary underline hover:opacity-80"
+                                                >
+                                                    Ganti pelanggan
+                                                </button>
+                                            </div>
+                                        )}
+                                        {errors.name && <p className="text-xs font-medium text-destructive mt-1">{errors.name}</p>}
                                     </div>
                                 </div>
 
@@ -267,10 +323,14 @@ export function ServiceFormModal({ isOpen, onClose }: Props) {
                                                 <SelectContent>
                                                     <SelectItem value="new_device" className="font-semibold text-blue-600">Daftarkan Perangkat Baru</SelectItem>
                                                     {selectedCustomer.devices.map((dev) => (
-                                                        <SelectItem key={dev.id} value={dev.id.toString()}>{dev.brand} {dev.model}</SelectItem>
+                                                        <SelectItem key={dev.id} value={dev.id.toString()}>
+                                                            {[dev.brand, dev.model].filter(Boolean).join(' ') || dev.device_type || `Perangkat #${dev.id}`}
+                                                            {dev.device_type && (dev.brand || dev.model) ? ` (${dev.device_type})` : ''}
+                                                        </SelectItem>
                                                     ))}
                                                 </SelectContent>
                                             </Select>
+                                            {errors.device_id && <p className="text-xs font-medium text-destructive">{errors.device_id}</p>}
                                         </div>
                                     )}
                                     

@@ -13,6 +13,8 @@ use App\Models\OnlineBooking;
 use App\Models\ServiceOrder;
 use App\Models\SparePart;
 use App\Models\Transaction;
+use App\Services\Ai\IntentHandler;
+use App\Services\WaGateway;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -171,50 +173,23 @@ class AiCopilotController extends Controller
             if ($lastInbound && $log->id === $lastInbound->id) {
                 continue;
             }
-            $clean = trim(str_replace(["\n\n-CS", "\n\n-System"], '', (string) $log->message));
+            $clean = WaGateway::stripSignature((string) $log->message);
             $history[] = [
                 'role' => $log->direction === 'inbound' ? 'user' : 'assistant',
                 'content' => $clean,
             ];
         }
 
-        // Bangun konteks nota servis & booking aktif pelanggan dari database
-        $contextLines = [];
-
-        $latestService = ServiceOrder::with(['device', 'warranty'])
-            ->whereHas('customer', fn ($q) => $q->where('phone', $local0)->orWhere('phone', $canonical62))
-            ->latest('id')
-            ->first();
-
-        if ($latestService) {
-            $unit = trim(($latestService->device?->brand ?? '').' '.($latestService->device?->model ?? ''));
-            $dp = (float) ($latestService->down_payment ?? 0);
-            $final = $latestService->final_cost !== null ? (float) $latestService->final_cost : null;
-            $est = (float) ($latestService->estimated_cost ?? 0);
-            $cost = ($final !== null && $final > 0) ? $final : $est;
-            $rem = $latestService->status->value === 'taken' ? 0 : max(0, $cost - $dp);
-
-            $contextLines[] = "- Nota Servis Terakhir: {$latestService->order_number} | Unit: {$unit} | Status: {$latestService->status->label()}";
-            $contextLines[] = '- Biaya: Rp '.number_format($cost, 0, ',', '.').' | DP: Rp '.number_format($dp, 0, ',', '.').' | Sisa: Rp '.number_format($rem, 0, ',', '.');
-            if ($latestService->technician_notes) {
-                $contextLines[] = "- Catatan Teknisi: {$latestService->technician_notes}";
-            }
-        }
-
-        $latestBooking = OnlineBooking::with(['product' => fn ($q) => $q->withTrashed()])
-            ->whereIn('customer_phone', [$canonical62, $local0])
-            ->latest('id')
-            ->first();
-
-        if ($latestBooking) {
-            $contextLines[] = "- Booking Online Terakhir: {$latestBooking->booking_number} | Unit: ".($latestBooking->product?->name ?? '-')." | Status: {$latestBooking->status->label()}";
-        }
+        // Bangun konteks lengkap seluruh unit servis & booking pelanggan (mendukung multi-unit)
+        $contextLines = [
+            IntentHandler::buildCustomerContext($canonical62, null, 'admin_draft'),
+        ];
 
         if (! empty($validated['hint'])) {
             $contextLines[] = '- Instruksi tambahan dari Admin: '.$validated['hint'];
         }
 
-        $contextLines[] = '- Tugas Anda: Susun 1 draf balasan WhatsApp siap kirim dari Admin kepada pelanggan berdasarkan pesan terakhir dan data database di atas (ringkas, sopan, natural, tanpa tanda tangan).';
+        $contextLines[] = '- Tugas Anda: Susun 1 draf balasan WhatsApp siap kirim dari Admin kepada pelanggan berdasarkan pesan terakhir dan seluruh data database di atas (ringkas, sopan, natural, tanpa tanda tangan).';
 
         try {
             $agent = new CustomerService($history, implode("\n", $contextLines));

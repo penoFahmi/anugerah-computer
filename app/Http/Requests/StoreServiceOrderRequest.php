@@ -12,6 +12,17 @@ class StoreServiceOrderRequest extends FormRequest
         return auth()->check();
     }
 
+    protected function prepareForValidation(): void
+    {
+        $deviceId = $this->input('device_id');
+        $customerId = $this->input('customer_id');
+
+        $this->merge([
+            'device_id' => ($deviceId === '' || $deviceId === 'new_device') ? null : $deviceId,
+            'customer_id' => $customerId === '' ? null : $customerId,
+        ]);
+    }
+
     public function rules(): array
     {
         return [

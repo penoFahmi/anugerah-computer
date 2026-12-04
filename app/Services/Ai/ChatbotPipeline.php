@@ -12,9 +12,11 @@ class ChatbotPipeline
     /**
      * @return array{intent: string, tokens: array{prompt: int, completion: int}, source: string}
      */
-    public function process(ChatLog $chatLog): array
+    public function process(ChatLog $chatLog, ?string $overrideMessage = null): array
     {
-        $originalMessage = $chatLog->message;
+        $originalMessage = ($overrideMessage !== null && trim($overrideMessage) !== '')
+            ? trim($overrideMessage)
+            : (string) $chatLog->message;
         $nlpIntent = 'lainnya';
         $nlpConfidence = 0.0;
         $isSvmSuccessful = 0;

@@ -14,6 +14,7 @@ use App\Enums\BookingStatus;
 use App\Enums\ProductStatus;
 use App\Enums\ServiceStatus;
 use App\Enums\WarrantyStatus;
+use App\Jobs\ProcessInboundWaMessage;
 use App\Models\BotAutoReply;
 use App\Models\ChatLog;
 use App\Models\Customer;
@@ -22,8 +23,10 @@ use App\Models\Product;
 use App\Models\ServiceOrder;
 use App\Models\SparePart;
 use App\Models\Warranty;
+use App\Services\Ai\ChatbotPipeline;
 use App\Services\Ai\IntentHandler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Laravel\Ai\Tools\Request as ToolRequest;
 
@@ -327,5 +330,132 @@ test('IntentHandler otomatis ubah waiting_approval ke APPROVED (setuju) & CANCEL
 
     expect($order2->fresh()->status)->toBe(ServiceStatus::CANCELLED)
         ->and($chatBatalSah->fresh()->final_intent)->toBe('batal');
+});
+
+test('IntentHandler::buildCustomerContext memuat seluruh unit aktif pelanggan multi-unit beserta total biaya gabungan', function () {
+    $customer = Customer::create(['name' => 'Peno', 'phone' => '6283871471606']);
+    $axioo = $customer->devices()->create(['device_type' => 'Laptop', 'brand' => 'Axioo', 'model' => 'Aspire 5']);
+    $mac = $customer->devices()->create(['device_type' => 'Laptop', 'brand' => 'Apple', 'model' => 'M1']);
+    $dell = $customer->devices()->create(['device_type' => 'Laptop', 'brand' => 'Dell', 'model' => 'x677']);
+
+    ServiceOrder::create([
+        'order_number' => 'SRV-20261205-103',
+        'customer_id' => $customer->id,
+        'device_id' => $axioo->id,
+        'complaint' => 'IC Power',
+        'status' => ServiceStatus::APPROVED,
+        'estimated_cost' => 800000,
+        'is_unit_left_at_store' => true,
+    ]);
+
+    ServiceOrder::create([
+        'order_number' => 'SRV-20261205-104',
+        'customer_id' => $customer->id,
+        'device_id' => $mac->id,
+        'complaint' => 'Boot lama',
+        'status' => ServiceStatus::APPROVED,
+        'estimated_cost' => 1000000,
+        'is_unit_left_at_store' => true,
+    ]);
+
+    $latestOrder = ServiceOrder::create([
+        'order_number' => 'SRV-20261205-105',
+        'customer_id' => $customer->id,
+        'device_id' => $dell->id,
+        'complaint' => 'Restart terus',
+        'status' => ServiceStatus::WAITING_CHECKING,
+        'estimated_cost' => 0,
+        'is_unit_left_at_store' => true,
+    ]);
+
+    $context = IntentHandler::buildCustomerContext('6283871471606', $latestOrder, 'lainnya');
+
+    expect($context)->toContain('3 unit')
+        ->and($context)->toContain('SRV-20261205-103')
+        ->and($context)->toContain('Axioo Aspire 5')
+        ->and($context)->toContain('SRV-20261205-104')
+        ->and($context)->toContain('Apple M1')
+        ->and($context)->toContain('SRV-20261205-105')
+        ->and($context)->toContain('Dell x677')
+        ->and($context)->toContain('Rp 1.800.000')
+        ->and($context)->toContain('+ 1 unit belum ada estimasi');
+});
+
+test('ProcessInboundWaMessage melakukan debouncing & menggabungkan pesan putus-putus menjadi 1 konteks utuh', function () {
+    $phone = '6281299990000';
+
+    $msg1 = ChatLog::create([
+        'phone' => $phone,
+        'sender_name' => 'Tamu',
+        'direction' => 'inbound',
+        'message' => 'bang',
+        'resolved_by' => 'pending',
+        'handling_status' => 'analyzing',
+    ]);
+    $msg2 = ChatLog::create([
+        'phone' => $phone,
+        'sender_name' => 'Tamu',
+        'direction' => 'inbound',
+        'message' => 'masih buka ke bang',
+        'resolved_by' => 'pending',
+        'handling_status' => 'analyzing',
+    ]);
+    $msg3 = ChatLog::create([
+        'phone' => $phone,
+        'sender_name' => 'Tamu',
+        'direction' => 'inbound',
+        'message' => 'kalau masih buka mau cek laptop',
+        'resolved_by' => 'pending',
+        'handling_status' => 'analyzing',
+    ]);
+
+    Cache::put("wa_debounce_latest:{$phone}", $msg3->id, now()->addMinutes(2));
+
+    $capturedPipelineText = null;
+    $capturedHandlerText = null;
+    $callCount = 0;
+
+    $fakePipeline = new class($capturedPipelineText, $callCount) extends ChatbotPipeline
+    {
+        public function __construct(public &$captured, public &$count) {}
+
+        public function process(ChatLog $chatLog, ?string $overrideMessage = null): array
+        {
+            $this->count++;
+            $this->captured = $overrideMessage ?? $chatLog->message;
+
+            return ['intent' => 'lainnya', 'tokens' => ['prompt' => 0, 'completion' => 0], 'source' => 'agent_nlp_fasttext'];
+        }
+    };
+
+    $fakeHandler = new class($capturedHandlerText) extends IntentHandler
+    {
+        public function __construct(public &$captured) {}
+
+        public function handle(string $intent, ChatLog $chatLog, ?ServiceOrder $serviceOrder, string $rawPhone, array $history, string $source, ?string $overrideMessage = null): void
+        {
+            $this->captured = $overrideMessage ?? $chatLog->message;
+            $chatLog->update(['handling_status' => 'processed', 'resolved_by' => 'llm_model', 'final_intent' => $intent]);
+        }
+    };
+
+    // Job pesan 1 & 2 wajib skip diam-diam karena sudah ada pesan 3 yang lebih baru
+    (new ProcessInboundWaMessage($msg1, null, $phone))->handle($fakePipeline, $fakeHandler);
+    (new ProcessInboundWaMessage($msg2, null, $phone))->handle($fakePipeline, $fakeHandler);
+
+    expect($callCount)->toBe(0);
+
+    // Job pesan 3 menggabungkan ketiganya dan memanggil AI hanya 1 kali
+    (new ProcessInboundWaMessage($msg3, null, $phone))->handle($fakePipeline, $fakeHandler);
+
+    $expectedCombined = "bang\nmasih buka ke bang\nkalau masih buka mau cek laptop";
+
+    expect($callCount)->toBe(1)
+        ->and($capturedPipelineText)->toBe($expectedCombined)
+        ->and($capturedHandlerText)->toBe($expectedCombined)
+        ->and($msg1->fresh()->handling_status)->toBe('merged_into_burst')
+        ->and($msg2->fresh()->handling_status)->toBe('merged_into_burst')
+        ->and($msg3->fresh()->handling_status)->toBe('processed')
+        ->and($msg3->fresh()->message)->toBe('kalau masih buka mau cek laptop');
 });
 

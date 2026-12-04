@@ -404,3 +404,51 @@ test('alur kirim WA dan non-WA pada registrasi servis, penawaran, selesai, dan s
     Queue::assertPushed(SendFinalReceiptPdf::class, fn ($job) => $job->sendWa === true && ! empty($job->appBaseUrl));
 });
 
+test('registrasi servis pelanggan lama mendukung pilihan perangkat lama maupun new_device serta pencarian HP ternormalisasi', function () {
+    $pegawai = makeStaff('pegawai');
+
+    // Buat pelanggan lama beserta 1 perangkat
+    $this->actingAs($pegawai)->post('/services', [
+        'phone' => '081244556677',
+        'name' => 'Hendra Gunawan',
+        'device_type' => 'Laptop',
+        'brand' => 'Dell',
+        'model' => 'Latitude 5420',
+        'complaint' => 'Ganti baterai',
+        'send_wa' => false,
+    ])->assertRedirect();
+
+    $firstOrder = ServiceOrder::firstOrFail();
+
+    // Cari pelanggan memakai format 0812... maupun 62812...
+    $this->actingAs($pegawai)
+        ->getJson('/api/search-customer?phone=08124455')
+        ->assertOk()
+        ->assertJsonFragment(['name' => 'Hendra Gunawan']);
+
+    // Daftar servis lagi dengan customer_id lama & device_id = 'new_device' (harus lolos validasi, bukan error 422!)
+    $this->actingAs($pegawai)->post('/services', [
+        'phone' => '6281244556677',
+        'name' => 'Hendra Gunawan',
+        'customer_id' => $firstOrder->customer_id,
+        'device_id' => 'new_device',
+        'device_type' => 'Printer',
+        'brand' => 'Epson',
+        'model' => 'L3210',
+        'complaint' => 'Tinta mampet',
+        'send_wa' => false,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    // Daftar servis lagi memilih device_id lama langsung
+    $this->actingAs($pegawai)->post('/services', [
+        'phone' => '6281244556677',
+        'name' => 'Hendra Gunawan',
+        'customer_id' => $firstOrder->customer_id,
+        'device_id' => $firstOrder->device_id,
+        'complaint' => 'Upgrade RAM',
+        'send_wa' => false,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    expect(ServiceOrder::where('customer_id', $firstOrder->customer_id)->count())->toBe(3);
+});
+

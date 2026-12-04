@@ -53,6 +53,7 @@ class ProcurementController extends Controller
             'new_selling_price' => ['required', 'numeric', 'min:0'],
             'total_expense' => ['required', 'numeric', 'min:0'],
             'supplier_note' => ['nullable', 'string', 'max:255'],
+            'payment_method' => ['nullable', 'in:cash,transfer,qris'],
         ]);
 
         try {
@@ -72,7 +73,7 @@ class ProcurementController extends Controller
                     'amount' => $validated['total_expense'],
                     'notes' => $catatanBelanja,
                     'transaction_date' => now(),
-                    'payment_method' => 'cash', // Secara default diasumsikan ambil dari kasir/kas
+                    'payment_method' => $validated['payment_method'] ?? 'cash',
                 ]);
 
                 // 3. Update stok dan harga master di tabel spare_parts

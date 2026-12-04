@@ -56,6 +56,7 @@ class TradeInController extends Controller
             'specification_summary' => ['required', 'string'],
             'condition_notes' => ['required', 'string'],
             'purchase_price' => ['required', 'numeric', 'min:0'],
+            'payment_method' => ['nullable', 'in:cash,transfer,qris'],
         ]);
 
         try {
@@ -97,7 +98,7 @@ class TradeInController extends Controller
                     'amount' => $validated['purchase_price'],
                     'notes' => "Pembelian unit {$validated['item_name']} dari {$customer->name} (No: {$purchaseNumber})",
                     'transaction_date' => now(),
-                    'payment_method' => 'cash',
+                    'payment_method' => $validated['payment_method'] ?? 'cash',
                 ]);
             });
 

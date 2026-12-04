@@ -83,9 +83,13 @@ Route::middleware(['auth', 'verified', 'is_active'])->group(function () {
     Route::post('sales/trade-in', [TradeInController::class, 'store'])->name('sales.trade-in.store');
     Route::get('sales/online', [OnlineBookingController::class, 'index'])->name('sales.online.index');
 
-    // Modul Keuangan
-    Route::get('finance/cashflow', [CashflowController::class, 'index'])->name('finance.cashflow.index');
-    Route::get('finance/profit-loss', [ProfitLossController::class, 'index'])->name('finance.profit-loss.index');
+    // Modul Keuangan — Arus Kas Harian (Administrator & Pegawai/Kasir)
+    Route::middleware('role:administrator|pegawai')->group(function () {
+        Route::get('finance/cashflow', [CashflowController::class, 'index'])->name('finance.cashflow.index');
+        Route::post('finance/cashflow', [CashflowController::class, 'store'])->name('finance.cashflow.store');
+        Route::get('finance/cashflow/export', [CashflowController::class, 'export'])->name('finance.cashflow.export');
+        Route::get('finance/cashflow/pdf', [CashflowController::class, 'exportPdf'])->name('finance.cashflow.pdf');
+    });
 
     // Modul Garansi
     Route::resource('garansi', WarrantyController::class)
@@ -131,6 +135,13 @@ Route::middleware(['auth', 'verified', 'is_active', 'role:administrator'])->grou
 
     // Hak Akses Ekstra Administrator
     Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
+
+    // Modul Keuangan Khusus Administrator (Edit/Hapus Transaksi Manual & Laporan Laba Rugi)
+    Route::put('finance/cashflow/{transaction}', [CashflowController::class, 'update'])->name('finance.cashflow.update');
+    Route::delete('finance/cashflow/{transaction}', [CashflowController::class, 'destroy'])->name('finance.cashflow.destroy');
+    Route::get('finance/profit-loss', [ProfitLossController::class, 'index'])->name('finance.profit-loss.index');
+    Route::get('finance/profit-loss/export', [ProfitLossController::class, 'export'])->name('finance.profit-loss.export');
+    Route::get('finance/profit-loss/pdf', [ProfitLossController::class, 'exportPdf'])->name('finance.profit-loss.pdf');
 
     // Recycle Bin / Trash Management
     Route::get('/sampah', [TrashController::class, 'index'])->name('trash.index');

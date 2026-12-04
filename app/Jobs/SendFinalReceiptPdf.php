@@ -3,8 +3,8 @@
 namespace App\Jobs;
 
 use App\Models\ServiceOrder;
+use App\Services\ServiceOrderService;
 use App\Services\WaGateway;
-use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -26,9 +26,8 @@ class SendFinalReceiptPdf implements ShouldQueue
     public function handle(): void
     {
         try {
-            // 1. BUAT PDF (Menggunakan ukuran kertas struk kasir termal 80mm)
-            $pdf = Pdf::loadView('pdf.service_receipt', ['order' => $this->serviceOrder])
-                      ->setPaper([0, 0, 226.77, 600], 'portrait'); 
+            // 1. BUAT PDF (Ukuran kertas struk kasir termal 80mm dengan tinggi dinamis)
+            $pdf = ServiceOrderService::buildReceiptPdf($this->serviceOrder);
 
             $fileName = "NotaLunas-{$this->serviceOrder->order_number}.pdf";
             $folderPath = "documents/receipts/";

@@ -1,53 +1,120 @@
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LineChart } from 'lucide-react';
-import type { ProfitLossReportItem } from '@/types/finance';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableFooter,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
+import type { ProfitLossPageProps, ProfitLossReportItem } from '@/types/finance';
 
 interface ProfitLossTableProps {
     reports: ProfitLossReportItem[];
     year: number;
+    summary?: ProfitLossPageProps['summary'];
 }
 
-export function ProfitLossTable({ reports, year }: ProfitLossTableProps) {
-    const formatCurrency = (amount: number) => {
-        return new Intl.NumberFormat('id-ID', {
+export function ProfitLossTable({ reports, year, summary }: ProfitLossTableProps) {
+    const formatCurrency = (amount: number) =>
+        new Intl.NumberFormat('id-ID', {
             style: 'currency',
             currency: 'IDR',
-            maximumFractionDigits: 0
+            maximumFractionDigits: 0,
         }).format(amount);
-    };
+
+    const totalIncome = summary?.total_income ?? reports.reduce((acc, curr) => acc + curr.income, 0);
+    const totalExpense = summary?.total_expense ?? reports.reduce((acc, curr) => acc + curr.expense, 0);
+    const totalProfit = summary?.total_profit ?? totalIncome - totalExpense;
+    const totalMargin =
+        summary?.profit_margin ??
+        (totalIncome > 0 ? Math.round((totalProfit / totalIncome) * 1000) / 10 : 0);
 
     if (reports.length === 0) {
         return (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-slate-500">
-                <LineChart className="h-12 w-12 mb-4 opacity-20" />
-                <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">Belum Ada Data</h3>
+            <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
+                <LineChart className="mb-4 h-12 w-12 opacity-20" />
+                <h3 className="text-base font-medium text-foreground">Belum Ada Data</h3>
                 <p className="text-sm">Tidak ada transaksi yang tercatat pada tahun {year}.</p>
             </div>
         );
     }
 
     return (
-        <Table>
-            <TableHeader>
-                <TableRow>
-                    <TableHead>Bulan</TableHead>
-                    <TableHead className="text-right">Pemasukan (Omset)</TableHead>
-                    <TableHead className="text-right">Pengeluaran (Beban)</TableHead>
-                    <TableHead className="text-right">Laba/Rugi</TableHead>
-                </TableRow>
-            </TableHeader>
-            <TableBody>
-                {reports.map((item, index) => (
-                    <TableRow key={index}>
-                        <TableCell className="font-medium">{item.month}</TableCell>
-                        <TableCell className="text-right text-emerald-600">{formatCurrency(item.income)}</TableCell>
-                        <TableCell className="text-right text-red-600">{formatCurrency(item.expense)}</TableCell>
-                        <TableCell className={`text-right font-bold ${item.profit >= 0 ? 'text-indigo-600' : 'text-red-600'}`}>
-                            {formatCurrency(item.profit)}
+        <div className="overflow-x-auto rounded-lg border">
+            <Table>
+                <TableHeader className="bg-muted/50">
+                    <TableRow>
+                        <TableHead className="w-[180px]">Bulan</TableHead>
+                        <TableHead className="text-right">Pemasukan (Omset)</TableHead>
+                        <TableHead className="text-right">Pengeluaran (Beban)</TableHead>
+                        <TableHead className="text-right">Laba / Rugi Bersih</TableHead>
+                        <TableHead className="w-[110px] text-right">Margin</TableHead>
+                    </TableRow>
+                </TableHeader>
+                <TableBody>
+                    {reports.map((item) => {
+                        const margin =
+                            item.income > 0 ? ((item.profit / item.income) * 100).toFixed(1) : null;
+                        const isEmptyMonth = item.income === 0 && item.expense === 0;
+
+                        return (
+                            <TableRow
+                                key={item.month_number}
+                                className={isEmptyMonth ? 'text-muted-foreground/70' : undefined}
+                            >
+                                <TableCell className="text-sm font-medium">{item.month}</TableCell>
+                                <TableCell className="text-right font-mono text-sm text-emerald-600 dark:text-emerald-400">
+                                    {formatCurrency(item.income)}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-sm text-rose-600 dark:text-rose-400">
+                                    {formatCurrency(item.expense)}
+                                </TableCell>
+                                <TableCell
+                                    className={`text-right font-mono text-sm font-semibold ${
+                                        item.profit > 0
+                                            ? 'text-indigo-600 dark:text-indigo-400'
+                                            : item.profit < 0
+                                              ? 'text-rose-600 dark:text-rose-400'
+                                              : 'text-muted-foreground'
+                                    }`}
+                                >
+                                    {formatCurrency(item.profit)}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs text-muted-foreground">
+                                    {margin !== null ? `${margin}%` : '—'}
+                                </TableCell>
+                            </TableRow>
+                        );
+                    })}
+                </TableBody>
+                <TableFooter className="bg-muted/60 font-bold">
+                    <TableRow>
+                        <TableCell className="text-sm font-bold text-foreground">
+                            TOTAL TAHUN {year}
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                            {formatCurrency(totalIncome)}
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-sm font-bold text-rose-700 dark:text-rose-400">
+                            {formatCurrency(totalExpense)}
+                        </TableCell>
+                        <TableCell
+                            className={`text-right font-mono text-sm font-bold ${
+                                totalProfit >= 0
+                                    ? 'text-indigo-700 dark:text-indigo-400'
+                                    : 'text-rose-700 dark:text-rose-400'
+                            }`}
+                        >
+                            {formatCurrency(totalProfit)}
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-xs font-bold text-foreground">
+                            {totalIncome > 0 ? `${totalMargin}%` : '—'}
                         </TableCell>
                     </TableRow>
-                ))}
-            </TableBody>
-        </Table>
+                </TableFooter>
+            </Table>
+        </div>
     );
 }

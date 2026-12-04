@@ -1,7 +1,7 @@
 # 📊 Progress Tracker & Status Fitur
 
-*Terakhir Diperbarui: 1 Desember 2026*  
-*Status Keseluruhan Proyek: **~92% Selesai (Web) | Fase Perencanaan (Mobile API)***
+*Terakhir Diperbarui: 4 Desember 2026*  
+*Status Keseluruhan Proyek: **~95% Selesai (Web) | Fase 1 Selesai (Mobile API — Dijeda)***
 
 ---
 
@@ -45,7 +45,7 @@
 | POS-01 | Antarmuka Kasir Retail (`/sales/pos`) | 🟢 Selesai | Cari produk/sparepart, keranjang belanja, hitung diskon, uang bayar & kembalian. |
 | POS-02 | Pemrosesan Transaksi Atomik POS | 🟢 Selesai | `DB::transaction`: nomor faktur `INV-`, potong stok sparepart, update laptop `sold`, catat kas masuk. |
 | POS-03 | Cetak Struk Belanja Kasir | 🟢 Selesai | Data struk dipancarkan via flash session untuk preview & cetak struk kasir. |
-| POS-04 | Pembelian Laptop Bekas / Trade-In (`/sales/trade-in`) | 🟢 Selesai | Catat unit bekas dari pelanggan, no faktur `TRD-`, catat pengeluaran kas (`TransactionCategory::TRADE_IN`). |
+| POS-04 | Pembelian Laptop Bekas / Trade-In (`/sales/trade-in`) | 🟢 Selesai | Catat unit bekas dari pelanggan, no faktur `TRD-`, pilihan metode bayar (`Tunai`/`Transfer`/`QRIS`), catat pengeluaran kas (`TransactionCategory::TRADE_IN`). |
 | POS-05 | Antrean Pesanan Daring (`/sales/online`) | 🟡 Parsial | Tampilan tabel antrean booking ada, **namun** tombol aksi konfirmasi/batal oleh admin belum tersedia. |
 | POS-06 | Formulir Booking Online dari Katalog Publik | 🔴 Belum | Belum ada form/modal "Pesan / Booking Unit" di halaman katalog (`/katalog`) untuk pelanggan. |
 
@@ -57,18 +57,18 @@
 | INV-01 | Katalog Unit Laptop/PC (`/inventory/products`) | 🟢 Selesai | CRUD laptop, upload foto, status (*ready*, *booked*, *sold*), spesifikasi (RAM, storage, dll). |
 | INV-02 | Manajemen Sparepart (`/inventory/spareparts`) | 🟢 Selesai | CRUD suku cadang, penomoran SKU, kategori, harga jual/beli, stok gudang. |
 | INV-03 | Peringatan Stok Menipis (*Low Stock Alert*) | 🟢 Selesai | Deteksi otomatis sparepart dengan stok $\le 5$ di menu inventory (dieliminasi dari dashboard agar terfokus ke arus kas). |
-| INV-04 | Pengadaan Barang / Procurement (`/inventory/procurement`) | 🟢 Selesai | Form restock barang dari supplier dan integrasi beban pengeluaran kas toko. |
+| INV-04 | Pengadaan Barang / Procurement (`/inventory/procurement`) | 🟢 Selesai | Form restock barang dari supplier dengan pilihan metode bayar (`Tunai`/`Transfer`/`QRIS`) dan integrasi beban pengeluaran kas toko. |
 
 ---
 
 ## 5. 💵 Modul Keuangan (Finance) & Arus Kas
 | ID | Fitur | Status | Catatan Teknis / Detail |
 | :---: | :--- | :---: | :--- |
-| FIN-01 | Buku Kas Harian (`/finance/cashflow`) | 🟢 Selesai | Daftar pemasukan & pengeluaran, ringkasan harian, filter tanggal & tipe transaksi, serta badge warna representatif tiap kategori (DP, Pelunasan, Refund, Cek, dll). |
-| FIN-02 | Laporan Laba Rugi Bulanan (`/finance/profit-loss`) | 🟢 Selesai | Agregasi pemasukan, pengeluaran, dan net profit per bulan dalam tahun berjalan. |
-| FIN-03 | Grafik Tren Arus Kas Multi-Periode | 🟢 Selesai | Grafik interaktif pada dashboard dengan filter: Hari Ini (per jam), Minggu Ini (7 hari), Bulan Ini (harian), dan Tahun Ini (12 bulan). |
-| FIN-04 | KPI Finansial Dinamis Dashboard | 🟢 Selesai | Total Pemasukan, Pengeluaran, dan Laba Bersih yang otomatis menyesuaikan periode filter yang dipilih. |
-| FIN-05 | Eliminasi Widget Redundan di Dashboard | 🟢 Selesai | Menghilangkan widget 'Stok Menipis' dan 'Servisan Terbaru' dari dashboard untuk efisiensi beban server dan fokus pada finansial. |
+| FIN-01 | Buku Kas Harian & Transaksi Manual (`/finance/cashflow`) | 🟢 Selesai | Akses Admin & Pegawai (Kasir), modal catat transaksi manual (`operasional_toko` & `pendapatan_lain`) dengan quick-tag, kunci transaksi otomatis, edit/hapus manual (Admin + `AlertDialog`), filter lengkap (periode, rentang tanggal, tipe, kategori, metode, search), dan kartu Cek Laci Tunai vs Rekening/QRIS. |
+| FIN-02 | Laporan Laba Rugi Tahunan (`/finance/profit-loss`) | 🟢 Selesai | Khusus Admin: filter tahun dinamis, 4 KPI (Pemasukan, Pengeluaran, Laba Bersih, Profit Margin %), grafik perbandingan 12 bulan, breakdown per kategori 2 kolom, dan tabel 12 bulan dengan baris total tahunan. |
+| FIN-03 | Grafik Terpadu Multi-Metrik Dashboard | 🟢 Selesai | Dual Y-Axis `ComposedChart` di dashboard dengan filter periode global, 4 preset cepat, dan 8 chip filter metrik keuangan & operasional. |
+| FIN-04 | KPI Finansial Dinamis Dashboard | 🟢 Selesai | Total Pemasukan, Pengeluaran, dan Laba Bersih dengan sub-rincian Servis & POS yang otomatis menyesuaikan periode filter. |
+| FIN-05 | Export Excel (CSV) & Cetak PDF Laporan Keuangan | 🟢 Selesai | Download Excel (UTF-8 BOM CSV) dan cetak PDF A4 (DomPDF) pada halaman Arus Kas Harian (mengikuti filter aktif) dan Laporan Laba Rugi (per tahun). |
 
 ---
 

@@ -765,18 +765,7 @@ class ServiceOrderController extends Controller
      */
     public function printTicketPDF(ServiceOrder $serviceOrder): \Illuminate\Http\Response
     {
-        $serviceOrder->load([
-            'customer' => fn ($q) => $q->withTrashed(),
-            'device' => fn ($q) => $q->withTrashed(),
-            'createdBy:id,name',
-            'technician:id,name',
-            'handedOverBy:id,name',
-            'warranty',
-            'transactions',
-        ]);
-
-        $pdf = Pdf::loadView('pdf.service_receipt', ['order' => $serviceOrder])
-            ->setPaper([0, 0, 226.77, 600], 'portrait');
+        $pdf = \App\Services\ServiceOrderService::buildReceiptPdf($serviceOrder);
 
         return $pdf->stream("nota-{$serviceOrder->order_number}.pdf");
     }

@@ -1,5 +1,5 @@
 import { useForm } from '@inertiajs/react';
-import { AlertCircle, Loader2, Search } from 'lucide-react';
+import { AlertCircle, Banknote, CreditCard, Loader2, QrCode, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { formatNumberWithDots, getCleanNumber } from '@/utils/currency';
@@ -39,6 +39,7 @@ export function TradeInFormModal({ isOpen, onClose }: Props) {
         specification_summary: '',
         condition_notes: '',
         purchase_price: '',
+        payment_method: 'cash' as 'cash' | 'transfer' | 'qris',
     });
 
     useEffect(() => {
@@ -208,6 +209,38 @@ export function TradeInFormModal({ isOpen, onClose }: Props) {
                                             <Input id="purchase_price" type="text" placeholder="0" className={`bg-background pl-9 font-mono font-medium shadow-sm transition-colors ${errors.purchase_price ? 'border-destructive focus-visible:ring-destructive' : 'border-slate-300 dark:border-slate-700'}`} value={displayPurchasePrice} onChange={(e) => handlePurchasePriceChange(e.target.value)} />
                                         </div>
                                         {errors.purchase_price && <p className="text-xs font-medium text-destructive mt-1">{errors.purchase_price}</p>}
+                                    </div>
+
+                                    <div className="space-y-2">
+                                        <Label className="font-semibold text-slate-600 dark:text-slate-400">
+                                            Sumber Dana / Metode Bayar <span className="text-destructive">*</span>
+                                        </Label>
+                                        <div className="grid grid-cols-3 gap-2">
+                                            {[
+                                                { value: 'cash' as const, label: 'Tunai', icon: Banknote },
+                                                { value: 'transfer' as const, label: 'Transfer', icon: CreditCard },
+                                                { value: 'qris' as const, label: 'QRIS', icon: QrCode },
+                                            ].map((opt) => {
+                                                const Icon = opt.icon;
+                                                const active = data.payment_method === opt.value;
+                                                return (
+                                                    <button
+                                                        key={opt.value}
+                                                        type="button"
+                                                        onClick={() => setData('payment_method', opt.value)}
+                                                        className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+                                                            active
+                                                                ? 'border-primary bg-primary/10 text-primary'
+                                                                : 'border-slate-300 bg-background text-muted-foreground hover:bg-muted dark:border-slate-700'
+                                                        }`}
+                                                    >
+                                                        <Icon className="h-3.5 w-3.5" />
+                                                        {opt.label}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                        {errors.payment_method && <p className="text-xs font-medium text-destructive mt-1">{errors.payment_method}</p>}
                                     </div>
                                 </div>
                             </div>

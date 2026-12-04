@@ -4,6 +4,46 @@ Dokumen ini mencatat setiap perubahan, perbaikan bug, penyesuaian logika bisnis,
 
 ---
 
+### [2026-12-04] - Perbaikan Logika Biaya, Data Dinamis & Layout PDF Nota Servis Termal 80mm (`service_receipt.blade.php`)
+- **Kategori**: Layanan Servis, PDF Nota Termal 80mm & Integritas Informasi Pelanggan
+- **Masalah yang Diperbaiki**:
+  1. Nota berstatus **LUNAS (`taken`)** sebelumnya masih menghitung `cost - dp` dan menampilkan **`SISA TAGIHAN`** sebesar pelunasan.
+  2. Nota berstatus **Batal / Dikembalikan (`cancelled` / `returned`)** salah fallback ke `estimated_cost` saat batal gratis (`final_cost = 0`), tidak menampilkan rincian **Refund DP** maupun **Biaya Cek**, serta melabeli petugas penyerahan dengan `Penerima / Kasir` (`createdBy`).
+  3. Header toko (nama, alamat, dan nomor WA `0812-3456-7890`) masih hardcode dan tidak sinkron dengan `StoreSetting`.
+  4. Rincian **Sparepart Terpasang** tidak muncul di PDF, status garansi **VOID** tidak dicek, tinggi kertas dikunci `600pt` (rawan pecah ke halaman 2), dan kolom nominal belum memakai `white-space: nowrap`.
+- **Perubahan yang Dilakukan**:
+  - Memperbarui [service_receipt.blade.php](file:///home/penofahmi/Projects/anugerah-computer/resources/views/pdf/service_receipt.blade.php):
+    - Memisahkan logika rincian biaya secara tegas untuk 3 kondisi: **Lunas (`taken`)** dengan stempel `STATUS PEMBAYARAN: LUNAS` & `SISA TAGIHAN: Rp 0`, **Batal/Dikembalikan (`cancelled`/`returned`)** dengan rincian `Biaya Pengecekan`, `DP Awal`, `Refund DP`, dan stempel status pengembalian, serta **Servis Aktif** (termasuk deteksi `"Menunggu Cek"` & `"Klaim Garansi"`).
+    - Mengambil identitas toko secara dinamis dari `StoreSetting`, menampilkan daftar `spareParts` terpasang, metode bayar (`Tunai`/`Transfer Bank`/`QRIS`), tanggal bahasa Indonesia (`Tgl Masuk` & `Tgl Diambil/Kembali`), pengecekan garansi `void`, akses relasi null-safe, serta CSS thermal 80mm yang rapi (`nowrap` pada angka Rupiah).
+  - Menambahkan helper terpusat `ServiceOrderService::buildReceiptPdf()` dengan eager-loading lengkap (`withTrashed`, `spareParts`, `transactions`, `warranty`) dan **kalkulasi tinggi kertas dinamis** (`540pt`–`1200pt`), lalu menggunakannya pada `ServiceOrderController::printTicketPDF`, `Api\V1\ServiceOrderController::receiptPdf`, dan `SendFinalReceiptPdf`.
+- **Dampak**: Seluruh nota PDF servis (cetak langsung, API mobile, maupun pengiriman otomatis ke WhatsApp) kini akurat 100% di semua status, rapi di kertas termal 80mm, dan tidak membingungkan pelanggan.
+
+---
+
+### [2026-12-04] - Penyempurnaan Menyeluruh Modul Keuangan Web (Arus Kas, Laba Rugi, RBAC Kasir, Export/PDF & Akurasi Laci Kas)
+- **Kategori**: Modul Keuangan (Finance), RBAC, Pelaporan & Akurasi Pembukuan
+- **Perubahan yang Dilakukan**:
+  1. **RBAC & Akses Kasir (`routes/web.php`, `resources/js/components/dashboard/app-sidebar.tsx`)**:
+     - Memberikan akses menu **Arus Kas Harian (`/finance/cashflow`)** kepada role **`pegawai` (Kasir)** untuk mencatat transaksi manual operasional, memantau saldo laci kas saat tutup toko, serta export Excel & cetak PDF.
+     - Membatasi aksi **Edit/Hapus transaksi manual** serta akses penuh **Laporan Laba Rugi (`/finance/profit-loss`)** khusus untuk **`administrator`**.
+  2. **Arus Kas Harian Lengkap (`app/Http/Controllers/Finance/CashflowController.php`, `resources/js/pages/finance/cashflow/list.tsx`, `cashflow-form-modal.tsx`, `cashflow-table.tsx`)**:
+     - **Input Transaksi Manual**: Modal tambah & edit transaksi manual untuk `operasional_toko` (pengeluaran) dan `pendapatan_lain` (pemasukan) dengan detail keterangan wajib + quick-tag chips (Listrik, Internet, Gaji, ATK, Kebersihan, dll.), pilihan metode bayar (`Tunai`, `Transfer`, `QRIS`), dan tanggal/jam transaksi.
+     - **Proteksi Integritas Akuntansi**: Transaksi otomatis dari Servis, POS, maupun Trade-In dikunci (`read-only`) di Arus Kas agar tidak merusak kesesuaian nota/stok; penghapusan manual oleh admin menggunakan konfirmasi `AlertDialog`.
+     - **Filter Lengkap & Dinamis**: Preset periode (`Semua`, `Hari Ini`, `7 Hari`, `Bulan Ini`), rentang tanggal kustom (`date_from`–`date_to`), pencarian keterangan/petugas, filter tipe, kategori, dan metode pembayaran.
+     - **Kartu Ringkasan Laci Kas**: 4 KPI dinamis mengikuti filter aktif termasuk perbandingan **Cek Laci Tunai (`cash_net`) vs Rekening/QRIS (`non_cash_net`)**.
+  3. **Laporan Laba Rugi Interaktif (`app/Http/Controllers/Finance/ProfitLossController.php`, `resources/js/pages/finance/profit-loss/report.tsx`, `profit-loss-table.tsx`)**:
+     - Menambahkan **Pemilih Tahun (`available_years`)**, 4 KPI utama (**Total Pemasukan**, **Total Pengeluaran**, **Laba/Rugi Bersih**, **Profit Margin %**).
+     - Menambahkan **Grafik Bar Perbandingan Pemasukan vs Pengeluaran (12 Bulan)** dengan tooltip Rupiah.
+     - Menambahkan **Breakdown per Kategori** 2 kolom (**Sumber Pendapatan** vs **Rincian Beban & Pengeluaran**) lengkap dengan jumlah transaksi dan bar proporsi persentase.
+     - Memperbarui tabel 12 bulan lengkap dengan kolom margin per bulan dan baris ringkasan **`TOTAL TAHUN`**.
+  4. **Export Excel (CSV UTF-8 BOM) & Cetak PDF A4 (`resources/views/pdf/cashflow_report.blade.php`, `profit_loss_report.blade.php`)**:
+     - Menyediakan tombol **Export Excel** dan **Cetak PDF** (DomPDF A4) pada Arus Kas (mengikuti filter aktif) maupun Laporan Laba Rugi (per tahun terpilih).
+  5. **Akurasi Sumber Dana di Trade-In & Pengadaan Stok**:
+     - Menghapus hardcode `'payment_method' => 'cash'` dan menambahkan pemilih **`Tunai` / `Transfer` / `QRIS`** pada `TradeInController` + `trade-in-form-modal.tsx` serta `ProcurementController` + `procurement-form.tsx`.
+- **Dampak**: Pembukuan toko kini operasional 100% dari ujung ke ujung—kasir bisa mencatat biaya harian & mencocokkan uang fisik laci kas dengan akurat, sementara pemilik toko memperoleh laporan Laba Rugi visual per tahun dan dokumen Excel/PDF siap arsip.
+
+---
+
 ### [2026-12-04] - Tata Ulang Layout Dashboard Utama & Grafik Terpadu Multi-Metrik dengan Filter Interaktif
 - **Kategori**: Dashboard Utama, Visualisasi Data & UX Eksekutif
 - **Perubahan yang Dilakukan**:

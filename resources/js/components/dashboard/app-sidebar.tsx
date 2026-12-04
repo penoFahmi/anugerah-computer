@@ -80,10 +80,10 @@ const mainNavItems: NavItem[] = [
         title: 'Keuangan',
         href: '#',
         icon: CircleDollarSign,
-        roles: ['administrator'],
+        roles: ['administrator', 'pegawai'],
         items: [
-            { title: 'Arus Kas Harian', href: '/finance/cashflow' },
-            { title: 'Laporan Laba Rugi', href: '/finance/profit-loss' },
+            { title: 'Arus Kas Harian', href: '/finance/cashflow', roles: ['administrator', 'pegawai'] },
+            { title: 'Laporan Laba Rugi', href: '/finance/profit-loss', roles: ['administrator'] },
         ],
     },
 ];

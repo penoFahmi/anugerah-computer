@@ -13,9 +13,11 @@ use App\Models\Customer;
 use App\Models\Device;
 use App\Models\ServiceOrder;
 use App\Models\SparePart;
+use App\Models\StoreSetting;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Warranty;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\DB;
 
 class ServiceOrderService
@@ -454,6 +456,52 @@ class ServiceOrderService
         });
 
         return $sparePart->fresh();
+    }
+
+    /**
+     * Membangun dokumen PDF Nota Servis 80mm dengan tinggi kertas dinamis & relasi lengkap.
+     */
+    public static function buildReceiptPdf(ServiceOrder $serviceOrder): \Barryvdh\DomPDF\PDF
+    {
+        $serviceOrder->load([
+            'customer' => fn ($q) => $q->withTrashed(),
+            'device' => fn ($q) => $q->withTrashed(),
+            'createdBy:id,name',
+            'technician:id,name',
+            'handedOverBy:id,name',
+            'spareParts',
+            'warranty',
+            'transactions',
+        ]);
+
+        $store = StoreSetting::first();
+
+        // Hitung estimasi tinggi kertas 80mm (dalam point) agar tidak terpotong menjadi 2 halaman
+        $height = 500;
+        $height += $serviceOrder->spareParts->count() * 28;
+
+        if (! empty($serviceOrder->equipments) && is_array($serviceOrder->equipments)) {
+            $height += 24;
+        }
+        if (! empty($serviceOrder->complaint)) {
+            $height += (int) ceil(strlen($serviceOrder->complaint) / 28) * 12;
+        }
+        if (! empty($serviceOrder->technician_notes)) {
+            $height += 36 + (int) ceil(strlen($serviceOrder->technician_notes) / 30) * 12;
+        }
+        if ($serviceOrder->warranty && $serviceOrder->status === ServiceStatus::TAKEN) {
+            $height += 55;
+        }
+        if (in_array($serviceOrder->status, [ServiceStatus::TAKEN, ServiceStatus::RETURNED], true)) {
+            $height += 45;
+        }
+
+        $paperHeight = max(540, min($height, 1200));
+
+        return Pdf::loadView('pdf.service_receipt', [
+            'order' => $serviceOrder,
+            'store' => $store,
+        ])->setPaper([0, 0, 226.77, $paperHeight], 'portrait');
     }
 }
 

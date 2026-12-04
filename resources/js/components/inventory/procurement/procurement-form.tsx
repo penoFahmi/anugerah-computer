@@ -1,5 +1,5 @@
 import { useForm } from '@inertiajs/react';
-import { Loader2 } from 'lucide-react';
+import { Banknote, CreditCard, Loader2, QrCode } from 'lucide-react';
 import { useState, useMemo, useEffect } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ export function ProcurementForm({ onSuccess }: { onSuccess: () => void }) {
         new_selling_price: '',
         total_expense: '',
         supplier_note: '',
+        payment_method: 'cash' as 'cash' | 'transfer' | 'qris',
     });
 
     useEffect(() => {
@@ -104,6 +105,36 @@ export function ProcurementForm({ onSuccess }: { onSuccess: () => void }) {
 
             <div className="bg-muted p-3 rounded-lg text-sm font-semibold text-center">
                 Total Biaya: Rp {Number(data.total_expense).toLocaleString('id-ID')}
+            </div>
+
+            <div className="grid gap-2">
+                <Label>Sumber Dana / Metode Bayar</Label>
+                <div className="grid grid-cols-3 gap-2">
+                    {[
+                        { value: 'cash' as const, label: 'Tunai', icon: Banknote },
+                        { value: 'transfer' as const, label: 'Transfer', icon: CreditCard },
+                        { value: 'qris' as const, label: 'QRIS', icon: QrCode },
+                    ].map((opt) => {
+                        const Icon = opt.icon;
+                        const active = data.payment_method === opt.value;
+                        return (
+                            <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => setData('payment_method', opt.value)}
+                                className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+                                    active
+                                        ? 'border-primary bg-primary/10 text-primary'
+                                        : 'border-input bg-background text-muted-foreground hover:bg-muted'
+                                }`}
+                            >
+                                <Icon className="h-3.5 w-3.5" />
+                                {opt.label}
+                            </button>
+                        );
+                    })}
+                </div>
+                <InputError message={errors.payment_method} />
             </div>
 
             <div className="grid gap-2">
